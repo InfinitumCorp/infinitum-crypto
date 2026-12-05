@@ -1,0 +1,23 @@
+{
+  "name": "@infinitumcorp/crypto",
+  "version": "0.1.0",
+  "description": "inf512-v1: 512-bit key material, AES-256-XTS/GCM, HKDF-SHA-512, Argon2id",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "exports": {
+    ".": "./dist/src/index.js",
+    "./web": "./dist/src/web.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && node --test dist/test/",
+    "vectors": "tsc && node dist/scripts/gen-vectors.js"
+  },
+  "engines": { "node": ">=24.7" },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.6.0"
+  }
+}

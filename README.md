@@ -4,7 +4,7 @@ Shared reference for **inf512-v1** (512-bit key material: AES-256-XTS/GCM, HKDF-
 Read `SECURITY-ENCRYPTION.md` first. Never write "AES-512".
 
 - `src/` TypeScript: `node.ts` (Node crypto: GCM, XTS+HMAC, Argon2id, migration) and `web.ts` (WebCrypto GCM path)
-- `android/` Kotlin (JVM/Android) reference + tests, `ios/` Swift package + tests
+- `android/` Kotlin (JVM/Android) reference + tests, `ios/` Swift package + tests. All three seal functions reject a salt that is not 32 bytes and a GCM nonce that is not 12 bytes.
 - `vectors/inf512-v1.json` cross-language known-answer vectors. Every platform test consumes them.
   Regenerate with `npm run vectors` (deterministic; CI fails if the file drifts). Envelope bytes are frozen.
 

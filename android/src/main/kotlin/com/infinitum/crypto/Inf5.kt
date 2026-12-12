@@ -58,10 +58,15 @@ object Inf5 {
     fun randomMaster() = ByteArray(MASTER_LEN).also { rng.nextBytes(it) }
     private fun checkMaster(m: ByteArray) { if (m.size != MASTER_LEN) throw Inf5Exception("master must be 64 bytes") }
 
+    /** Reject wrong-sized salt/nonce before sealing: the envelope could never be opened (parity with the TS package). */
+    internal fun checkLen(b: ByteArray, len: Int, name: String) { if (b.size != len) throw Inf5Exception("$name must be $len bytes") }
+
     fun sealGcm(master: ByteArray, info: String, pt: ByteArray,
                 salt: ByteArray = ByteArray(SALT_LEN).also { rng.nextBytes(it) },
                 nonce: ByteArray = ByteArray(NONCE_LEN).also { rng.nextBytes(it) }): ByteArray {
         checkMaster(master)
+        checkLen(salt, SALT_LEN, "salt")
+        checkLen(nonce, NONCE_LEN, "nonce")
         val h = header(ALG_GCM)
         val key = hkdfSha512(master, salt, info, 32)
         val c = Cipher.getInstance("AES/GCM/NoPadding")

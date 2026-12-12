@@ -37,6 +37,8 @@ public enum Inf5 {
                                salt: Data? = nil, nonce: Data? = nil) throws -> Data {
         guard master.count == masterLen else { throw Inf5Error.badKey }
         let salt = salt ?? Data((0..<saltLen).map { _ in UInt8.random(in: 0...255) })
+        // Reject wrong-sized salt/nonce (CryptoKit accepts nonces longer than 12 bytes; openGCM would not).
+        guard salt.count == saltLen, nonce.map({ $0.count == nonceLen }) ?? true else { throw Inf5Error.badKey }
         let n = try nonce.map { try AES.GCM.Nonce(data: $0) } ?? AES.GCM.Nonce()
         let h = header(1)
         let key = SymmetricKey(data: hkdf(master, salt: salt, info: info, length: 32))

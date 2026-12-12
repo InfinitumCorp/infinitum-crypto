@@ -43,4 +43,15 @@ class VectorsTest {
             assertFailsWith<Inf5Exception> { Xts.open(m, info, bad) } }
         assertFailsWith<Inf5Exception> { Xts.crypt(h(v.getJSONObject("negative").getString("xtsEqualHalvesKey")), ByteArray(16), ByteArray(32), true) }
     }
+
+    @Test fun rejectsBadSaltAndNonceLengths() {
+        val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }; val info = Inf5.info("test", "len", "1"); val pt = ByteArray(32)
+        for (n in listOf(0, 31, 33)) {
+            assertFailsWith<Inf5Exception> { Inf5.sealGcm(m, info, pt, ByteArray(n), ByteArray(Inf5.NONCE_LEN)) }
+            assertFailsWith<Inf5Exception> { Xts.seal(m, info, pt, ByteArray(16), ByteArray(n)) }
+        }
+        for (n in listOf(0, 11, 13, 16)) assertFailsWith<Inf5Exception> { Inf5.sealGcm(m, info, pt, ByteArray(Inf5.SALT_LEN), ByteArray(n)) }
+        val env = Inf5.sealGcm(m, info, pt, ByteArray(Inf5.SALT_LEN), ByteArray(Inf5.NONCE_LEN))
+        assertContentEquals(pt, Inf5.openGcm(m, info, env))
+    }
 }

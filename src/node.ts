@@ -121,3 +121,35 @@ export function migrateToGcm(master: Uint8Array, info: string, data: Uint8Array)
   } catch { /* legacy/plaintext */ }
   return isInf5 ? data : sealGcm(master, info, data);
 }
+
+/** Open any inf512-v1 envelope, dispatching on the header alg byte. */
+export function openAny(master: Uint8Array, info: string, env: Uint8Array): Uint8Array {
+  const { alg } = F.parseHeader(env);
+  return alg === F.ALG_GCM ? openGcm(master, info, env) : openXts(master, info, env);
+}
+
+/**
+ * Key rotation: authenticate+decrypt `env` under `oldMaster`, then re-seal it under
+ * `newMaster` with a fresh salt (and fresh nonce for GCM). The alg is preserved; XTS
+ * envelopes keep their tweak so sector addressing does not change. `newInfo` defaults
+ * to `info`. Throws Inf5Error (and never returns data) if authentication fails.
+ * The intermediate plaintext buffer is zeroed before returning.
+ */
+export function rewrap(oldMaster: Uint8Array, newMaster: Uint8Array, info: string,
+  env: Uint8Array, newInfo: string = info): Uint8Array {
+  checkMaster(oldMaster);
+  checkMaster(newMaster);
+  if (ctEqual(oldMaster, newMaster) && newInfo === info) {
+    throw new F.Inf5Error("rewrap needs a different master key or info");
+  }
+  const { alg } = F.parseHeader(env);
+  const pt = openAny(oldMaster, info, env);
+  try {
+    if (alg === F.ALG_GCM) return sealGcm(newMaster, newInfo, pt);
+    const t0 = F.HEADER_LEN + F.SALT_LEN;
+    const tweak = Uint8Array.from(env.subarray(t0, t0 + F.XTS_TWEAK_LEN));
+    return sealXts(newMaster, newInfo, pt, tweak);
+  } finally {
+    pt.fill(0);
+  }
+}

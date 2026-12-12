@@ -16,4 +16,6 @@ const env = sealGcm(master, info, new TextEncoder().encode("hi"));
 openGcm(master, info, env);
 ```
 
+Browsers/Workers: import everything from `@infinitumcorp/crypto/web` (GCM only, async, no `node:` imports).
+
 `npm ci && npm test` (Node >= 24.7). Kotlin: `gradle -p android test`. Swift: `swift test` in `ios/` (macOS).

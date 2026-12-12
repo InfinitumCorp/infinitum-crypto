@@ -56,3 +56,33 @@ export async function hmacSha512(key: Uint8Array, data: Uint8Array): Promise<Uin
 export async function sha512(d: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await s.digest("SHA-512", bs(d)));
 }
+
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
+  if (a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
+  return d === 0;
+};
+
+/**
+ * Key rotation (WebCrypto, GCM only): authenticate+decrypt `env` under `oldMaster`, then
+ * re-seal under `newMaster` with a fresh salt and nonce. Output is a standard GCM envelope
+ * readable by node.ts. XTS envelopes are rejected (WebCrypto has no XTS; use node.ts).
+ * The intermediate plaintext buffer is zeroed before returning.
+ */
+export async function rewrap(oldMaster: Uint8Array, newMaster: Uint8Array, info: string,
+  env: Uint8Array, newInfo: string = info): Promise<Uint8Array> {
+  if (oldMaster.length !== F.MASTER_LEN || newMaster.length !== F.MASTER_LEN) {
+    throw new F.Inf5Error("master key must be 64 bytes");
+  }
+  if (sameBytes(oldMaster, newMaster) && newInfo === info) {
+    throw new F.Inf5Error("rewrap needs a different master key or info");
+  }
+  const { alg } = F.parseHeader(env);
+  if (alg !== F.ALG_GCM) throw new F.Inf5Error("web rewrap supports GCM envelopes only");
+  const pt = await openGcm(oldMaster, info, env);
+  try {
+    return await sealGcm(newMaster, newInfo, pt);
+  } finally {
+    pt.fill(0);
+  }
+}

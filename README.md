@@ -19,3 +19,10 @@ openGcm(master, info, env);
 Browsers/Workers: import everything from `@infinitumcorp/crypto/web` (GCM only, async, no `node:` imports).
 
 `npm ci && npm test` (Node >= 24.7). Kotlin: `gradle -p android test`. Swift: `swift test` in `ios/` (macOS).
+
+## Key rotation (Node)
+
+`rewrap(oldMaster, newMaster, info, envelope, newInfo?)` authenticates an envelope under
+the old master key and re-seals it under the new one with a fresh salt/nonce. The algorithm
+is preserved and XTS envelopes keep their tweak. Tampered input or a wrong old key throws
+`Inf5Error`. `openAny(master, info, envelope)` opens either GCM or XTS envelopes by header.

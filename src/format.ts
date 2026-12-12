@@ -26,6 +26,15 @@ export const MAC_LEN = 64;
 export const MASTER_LEN = 64;
 export const FORMAT_ID = "inf512-v1";
 
+/** Smallest possible envelope per alg: GCM of empty plaintext, XTS of one block. */
+export const GCM_MIN_ENVELOPE = HEADER_LEN + SALT_LEN + GCM_NONCE_LEN + GCM_TAG_LEN;
+export const XTS_MIN_ENVELOPE = HEADER_LEN + SALT_LEN + XTS_TWEAK_LEN + XTS_MIN_LEN + MAC_LEN;
+
+/** Reject wrong-sized inputs before sealing: the result could never be opened. */
+export function assertLen(b: Uint8Array, len: number, name: string): void {
+  if (b.length !== len) throw new Inf5Error(`${name} must be ${len} bytes`);
+}
+
 export function header(alg: number): Uint8Array {
   return Uint8Array.from([...MAGIC, VERSION, alg, KDF_HKDF_SHA512, 0]);
 }

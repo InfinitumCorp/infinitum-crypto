@@ -2,6 +2,10 @@
 // Produces byte-identical GCM envelopes to node.ts.
 import * as F from "./format.js";
 
+// Re-exported so browser/Worker code needs only this entry (the root entry imports node:crypto).
+export * from "./format.js";
+export const randomMaster = (): Uint8Array => globalThis.crypto.getRandomValues(new Uint8Array(F.MASTER_LEN));
+
 const s = globalThis.crypto.subtle;
 const enc = new TextEncoder();
 const cat = (...p: Uint8Array[]) => {
@@ -22,6 +26,8 @@ export async function sealGcm(master: Uint8Array, info: string, pt: Uint8Array,
   o: { salt?: Uint8Array; nonce?: Uint8Array } = {}): Promise<Uint8Array> {
   const salt = o.salt ?? globalThis.crypto.getRandomValues(new Uint8Array(F.SALT_LEN));
   const nonce = o.nonce ?? globalThis.crypto.getRandomValues(new Uint8Array(F.GCM_NONCE_LEN));
+  F.assertLen(salt, F.SALT_LEN, "salt");
+  F.assertLen(nonce, F.GCM_NONCE_LEN, "nonce");
   const h = F.header(F.ALG_GCM);
   const key = await deriveKey(master, salt, info);
   const ct = new Uint8Array(await s.encrypt(
@@ -32,7 +38,7 @@ export async function sealGcm(master: Uint8Array, info: string, pt: Uint8Array,
 export async function openGcm(master: Uint8Array, info: string, env: Uint8Array): Promise<Uint8Array> {
   F.parseHeader(env);
   if (env[5] !== F.ALG_GCM) throw new F.Inf5Error("not a GCM envelope");
-  if (env.length < F.HEADER_LEN + F.SALT_LEN + F.GCM_NONCE_LEN + F.GCM_TAG_LEN) throw new F.Inf5Error("short envelope");
+  if (env.length < F.GCM_MIN_ENVELOPE) throw new F.Inf5Error("short envelope");
   let o = F.HEADER_LEN;
   const salt = env.subarray(o, (o += F.SALT_LEN));
   const nonce = env.subarray(o, (o += F.GCM_NONCE_LEN));

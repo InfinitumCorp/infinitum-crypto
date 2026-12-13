@@ -10,6 +10,8 @@ below change APIs, validation and packaging only, never the byte layout.
   header dispatcher (Node: GCM and XTS; web: GCM, XTS throws a clear `Inf5Error`).
 - Typed conditional exports for `.` and `./web`, `files` whitelist (ships README, SECURITY-ENCRYPTION and CHANGELOG), `prepare` script, `sideEffects: false`.
 - Tests: rotation, web/node interop, packaging/exports guard, deterministic envelope fuzzing.
+- README usage for `openAny`, `rewrap` (Node and web) and `argon2idMaster` params; a test type-checks
+  and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
 - Seal rejects salt != 32 bytes and GCM nonce != 12 bytes in TypeScript, Kotlin and Swift.

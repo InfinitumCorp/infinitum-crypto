@@ -23,6 +23,7 @@ export interface TestOverrides { salt?: Uint8Array; nonce?: Uint8Array; tweak?: 
 
 export function sealGcm(master: Uint8Array, info: string, pt: Uint8Array, o: TestOverrides = {}): Uint8Array {
   F.assertSealMaster(master);
+  F.assertSealPlaintext(pt);
   const salt = o.salt ?? u8(c.randomBytes(F.SALT_LEN));
   const nonce = o.nonce ?? u8(c.randomBytes(F.GCM_NONCE_LEN));
   F.assertLen(salt, F.SALT_LEN, "salt");
@@ -69,7 +70,7 @@ export function tweakFromSector(sector: bigint): Uint8Array {
 
 export function xtsRaw(key: Uint8Array, tweak: Uint8Array, data: Uint8Array, enc: boolean): Uint8Array {
   assertXtsHalvesDiffer(key);
-  if (tweak.length !== 16) throw new F.Inf5Error("tweak must be 16 bytes");
+  if (!F.isBytes(tweak) || tweak.length !== 16) throw new F.Inf5Error("tweak must be 16 bytes");
   if (data.length < F.XTS_MIN_LEN) throw new F.Inf5Error("XTS needs >= 16 bytes");
   if (data.length > F.XTS_MAX_LEN) throw new F.Inf5Error(`XTS takes at most ${F.XTS_MAX_LEN} bytes`);
   const x = enc ? c.createCipheriv("aes-256-xts", key, tweak) : c.createDecipheriv("aes-256-xts", key, tweak);
@@ -78,6 +79,7 @@ export function xtsRaw(key: Uint8Array, tweak: Uint8Array, data: Uint8Array, enc
 
 export function sealXts(master: Uint8Array, info: string, pt: Uint8Array, tweak: Uint8Array, o: TestOverrides = {}): Uint8Array {
   F.assertSealMaster(master);
+  F.assertSealPlaintext(pt);
   const salt = o.salt ?? u8(c.randomBytes(F.SALT_LEN));
   F.assertLen(salt, F.SALT_LEN, "salt");
   F.assertSealInfo(info);

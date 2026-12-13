@@ -26,6 +26,7 @@ export function sealGcm(master: Uint8Array, info: string, pt: Uint8Array, o: Tes
   const nonce = o.nonce ?? u8(c.randomBytes(F.GCM_NONCE_LEN));
   F.assertLen(salt, F.SALT_LEN, "salt");
   F.assertLen(nonce, F.GCM_NONCE_LEN, "nonce");
+  F.assertSealInfo(info);
   const h = F.header(F.ALG_GCM);
   const key = hkdfSha512(master, salt, info, 32);
   const ci = c.createCipheriv("aes-256-gcm", key, nonce);
@@ -77,6 +78,7 @@ export function sealXts(master: Uint8Array, info: string, pt: Uint8Array, tweak:
   checkMaster(master);
   const salt = o.salt ?? u8(c.randomBytes(F.SALT_LEN));
   F.assertLen(salt, F.SALT_LEN, "salt");
+  F.assertSealInfo(info);
   const h = F.header(F.ALG_XTS);
   const okm = hkdfSha512(master, salt, info, 128);
   const ct = xtsRaw(okm.subarray(0, 64), tweak, pt, true);

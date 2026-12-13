@@ -24,6 +24,9 @@ below change APIs, validation and packaging only, never the byte layout.
   seal path (TypeScript, Kotlin, Swift) refuse longer values, which Kotlin (and possibly Swift and
   browsers) could previously seal into envelopes Node cannot open. Node and web report it as
   `Inf5Error` instead of a raw platform error. Web/native open is not length-restricted.
+- `infoString` and every seal path (TypeScript, Kotlin) reject lone UTF-16 surrogates. UTF-8 encoding
+  replaced them (U+FFFD in JavaScript, `?` in Kotlin), so different ids could share one key and AAD and
+  platforms disagreed. Open paths are unchanged; `rewrap` of such data needs a clean `newInfo`.
 - `./web` entry is self-contained (re-exports format helpers, no `node:` imports).
 
 ### Fixed

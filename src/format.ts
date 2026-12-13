@@ -49,10 +49,20 @@ export function assertInfo(info: string): void {
 }
 
 /**
+ * Check for every `info` that is about to seal data: `assertInfo`, plus no lone UTF-16 surrogates.
+ * UTF-8 encoding turns each of those into U+FFFD, so different strings would share one key and AAD.
+ * Open paths do not apply this, so envelopes sealed earlier stay readable.
+ */
+export function assertSealInfo(info: string): void {
+  if (/\p{Surrogate}/u.test(info)) throw new Inf5Error("info must not contain lone surrogates");
+  assertInfo(info);
+}
+
+/**
  * info = "inf512-v1|<product>|<purpose>|<id>". Components must be non-empty strings without
  * '|' so distinct (product, purpose, id) triples can never map to the same info string
- * (domain separation for HKDF and the AAD/MAC binding), and the whole string must fit in
- * MAX_INFO_BYTES. Throws Inf5Error otherwise.
+ * (domain separation for HKDF and the AAD/MAC binding), and the whole string must be well-formed
+ * UTF-16 and fit in MAX_INFO_BYTES. Throws Inf5Error otherwise.
  */
 export function infoString(product: string, purpose: string, id: string): string {
   for (const [name, p] of [["product", product], ["purpose", purpose], ["id", id]] as const) {
@@ -60,7 +70,7 @@ export function infoString(product: string, purpose: string, id: string): string
     if (p.includes("|")) throw new Inf5Error("info components must not contain '|'");
   }
   const info = `${FORMAT_ID}|${product}|${purpose}|${id}`;
-  assertInfo(info);
+  assertSealInfo(info);
   return info;
 }
 

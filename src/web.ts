@@ -28,7 +28,7 @@ export async function sealGcm(master: Uint8Array, info: string, pt: Uint8Array,
   const nonce = o.nonce ?? globalThis.crypto.getRandomValues(new Uint8Array(F.GCM_NONCE_LEN));
   F.assertLen(salt, F.SALT_LEN, "salt");
   F.assertLen(nonce, F.GCM_NONCE_LEN, "nonce");
-  F.assertInfo(info); // browsers may accept longer, but Node could never open the result
+  F.assertSealInfo(info); // browsers may accept a longer info, but Node could never open the result
   const h = F.header(F.ALG_GCM);
   const key = await deriveKey(master, salt, info);
   const ct = new Uint8Array(await s.encrypt(

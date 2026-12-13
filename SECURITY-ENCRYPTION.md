@@ -25,6 +25,9 @@ alg 1 = GCM, alg 2 = XTS+HMAC. See `src/format.ts` and `vectors/inf512-v1.json`.
 - `info` is at most 1024 UTF-8 bytes (Node's HKDF limit); every seal path refuses more. An envelope sealed
   with a longer `info` by an earlier native or browser build cannot be opened on Node: open it where it was
   made and re-seal it with a shorter `info`.
+- `info` must be well-formed Unicode: seal paths refuse lone UTF-16 surrogates, which UTF-8 encoding would
+  silently replace (so different ids could collide). Data sealed that way earlier still opens on the platform
+  that made it; `rewrap` it with a clean `newInfo`.
 - XTS needs plaintext >= 16 bytes. Equal XTS key halves are rejected.
 - Kotlin implements XTS by composing IEEE 1619 over platform single-block AES (no stock JCE/Tink XTS). It is
   checked against OpenSSL-generated vectors; prefer a platform XTS if one becomes available.

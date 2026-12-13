@@ -81,3 +81,42 @@ test("node and web throw Inf5Error for an over-long info on seal, open and rewra
   await assert.rejects(W.openGcm(m, longInfo, gcm), isInf5);
   await assert.rejects(W.rewrap(m, m2, "ok", gcm, longInfo), isInf5);
 });
+
+// UTF-8 encoding maps every lone surrogate to U+FFFD, so such strings would share keys and AAD.
+const loneSurrogates = ["a\uD800", "a\uD801", "\uDC00a", "a\uDC00\uD800"];
+
+test("infoString rejects lone surrogates in any component but allows surrogate pairs", () => {
+  for (const bad of loneSurrogates) {
+    assert.throws(() => F.infoString(bad, "p", "1"), isInf5);
+    assert.throws(() => F.infoString("a", bad, "1"), isInf5);
+    assert.throws(() => F.infoString("a", "p", bad), isInf5);
+  }
+  assert.equal(F.infoString("a", "p", "\u{1F600}"), "inf512-v1|a|p|\u{1F600}");
+  assert.equal(F.infoString("a", "p", "\uFFFD"), "inf512-v1|a|p|\uFFFD");
+});
+
+test("node and web refuse to seal under an info with a lone surrogate", async () => {
+  const m = N.randomMaster();
+  const m2 = N.randomMaster();
+  const pt = new Uint8Array(32);
+  const gcm = N.sealGcm(m, "ok", pt);
+  for (const bad of loneSurrogates) {
+    assert.throws(() => N.sealGcm(m, bad, pt), isInf5);
+    assert.throws(() => N.sealXts(m, bad, pt, N.tweakFromSector(1n)), isInf5);
+    assert.throws(() => N.migrateToGcm(m, bad, pt), isInf5);
+    assert.throws(() => N.rewrap(m, m2, "ok", gcm, bad), isInf5);
+    await assert.rejects(W.sealGcm(m, bad, pt), isInf5);
+    await assert.rejects(W.rewrap(m, m2, "ok", gcm, bad), isInf5);
+  }
+});
+
+test("data sealed earlier under a lone surrogate still opens and can be moved to a clean info", async () => {
+  const m = N.randomMaster();
+  const m2 = N.randomMaster();
+  const pt = new Uint8Array(32).fill(3);
+  // Same bytes an older build produced for "a\uD800".
+  const old = N.sealGcm(m, "a\uFFFD", pt);
+  assert.deepEqual(N.openGcm(m, "a\uD800", old), pt);
+  assert.deepEqual(await W.openGcm(m, "a\uD800", old), pt);
+  assert.deepEqual(N.openGcm(m2, "clean", N.rewrap(m, m2, "a\uD800", old, "clean")), pt);
+});

@@ -32,6 +32,7 @@ object Inf5 {
         require(listOf(product, purpose, id).none { it.contains('|') }) { "'|' not allowed" }
         return "$FORMAT_ID|$product|$purpose|$id".also {
             require(it.toByteArray(Charsets.UTF_8).size <= MAX_INFO_BYTES) { "info too long" }
+            require(Charsets.UTF_8.newEncoder().canEncode(it)) { "info must not contain lone surrogates" }
         }
     }
 
@@ -65,9 +66,10 @@ object Inf5 {
     /** Reject wrong-sized salt/nonce before sealing: the envelope could never be opened (parity with the TS package). */
     internal fun checkLen(b: ByteArray, len: Int, name: String) { if (b.size != len) throw Inf5Exception("$name must be $len bytes") }
 
-    /** Refuse to seal what the TS package on Node could never open. */
+    /** Refuse to seal what the TS package on Node could never open, or lone surrogates (encoded differently per platform). */
     internal fun checkInfo(info: String) {
         if (info.toByteArray(Charsets.UTF_8).size > MAX_INFO_BYTES) throw Inf5Exception("info must be at most $MAX_INFO_BYTES bytes")
+        if (!Charsets.UTF_8.newEncoder().canEncode(info)) throw Inf5Exception("info must not contain lone surrogates")
     }
 
     fun sealGcm(master: ByteArray, info: String, pt: ByteArray,

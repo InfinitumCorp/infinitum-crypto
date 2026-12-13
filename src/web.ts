@@ -24,6 +24,7 @@ async function deriveKey(master: Uint8Array, salt: Uint8Array, info: string): Pr
 
 export async function sealGcm(master: Uint8Array, info: string, pt: Uint8Array,
   o: { salt?: Uint8Array; nonce?: Uint8Array } = {}): Promise<Uint8Array> {
+  F.assertSealMaster(master);
   const salt = o.salt ?? globalThis.crypto.getRandomValues(new Uint8Array(F.SALT_LEN));
   const nonce = o.nonce ?? globalThis.crypto.getRandomValues(new Uint8Array(F.GCM_NONCE_LEN));
   F.assertLen(salt, F.SALT_LEN, "salt");
@@ -87,9 +88,8 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
  */
 export async function rewrap(oldMaster: Uint8Array, newMaster: Uint8Array, info: string,
   env: Uint8Array, newInfo: string = info): Promise<Uint8Array> {
-  if (oldMaster.length !== F.MASTER_LEN || newMaster.length !== F.MASTER_LEN) {
-    throw new F.Inf5Error("master key must be 64 bytes");
-  }
+  if (oldMaster.length !== F.MASTER_LEN) throw new F.Inf5Error("master key must be 64 bytes");
+  F.assertSealMaster(newMaster);
   if (sameBytes(oldMaster, newMaster) && newInfo === info) {
     throw new F.Inf5Error("rewrap needs a different master key or info");
   }

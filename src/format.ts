@@ -37,6 +37,18 @@ export function assertLen(b: Uint8Array, len: number, name: string): void {
   if (b.length !== len) throw new Inf5Error(`${name} must be ${len} bytes`);
 }
 
+/**
+ * Check for every master key that is about to seal data: a 64-byte Uint8Array (Buffer included).
+ * A length check alone lets untyped callers pass a 64-character string (hex text is only 256 bits)
+ * or a wider typed array with 64 elements. Open paths do not apply this, so older data stays readable.
+ */
+export function assertSealMaster(m: Uint8Array): void {
+  // toString rather than instanceof: a Uint8Array from another realm (vm, iframe) is still bytes.
+  if (Object.prototype.toString.call(m) !== "[object Uint8Array]" || m.length !== MASTER_LEN) {
+    throw new Inf5Error(`master key must be ${MASTER_LEN} bytes in a Uint8Array`);
+  }
+}
+
 export function header(alg: number): Uint8Array {
   return Uint8Array.from([...MAGIC, VERSION, alg, KDF_HKDF_SHA512, 0]);
 }

@@ -31,6 +31,10 @@ below change APIs, validation and packaging only, never the byte layout.
   previously seal with it: the web entry read `undefined` as empty (and `null` / numbers as text), and
   Node turned arrays into bytes such that `["a"]` and `["b"]` shared one key and AAD. Open paths are
   unchanged; data the web entry sealed with an `undefined` info opens with `""`.
+- Every TypeScript seal path (and the new key in `rewrap`) requires the master key to be a 64-byte
+  `Uint8Array`. Only the length was checked, so Node sealed under a 64-character string, and both
+  entries accepted wider typed arrays with 64 elements. Open paths are unchanged; `rewrap` such data
+  to a real 64-byte key.
 - `./web` entry is self-contained (re-exports format helpers, no `node:` imports).
 
 ### Fixed

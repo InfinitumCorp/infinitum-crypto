@@ -60,8 +60,13 @@ export function assertXtsHalvesDiffer(k: Uint8Array) {
   if (c.timingSafeEqual(k.subarray(0, 32), k.subarray(32))) throw new F.Inf5Error("XTS key halves are equal");
 }
 
-/** 16-byte little-endian tweak from a sector/offset number (IEEE 1619 convention). */
+/**
+ * 16-byte little-endian tweak from a sector/offset number (IEEE 1619 convention).
+ * Throws Inf5Error unless `sector` is a bigint in 0 .. 2^128-1.
+ */
 export function tweakFromSector(sector: bigint): Uint8Array {
+  if (typeof sector !== "bigint" || sector < 0n || sector >> 128n !== 0n)
+    throw new F.Inf5Error("sector must be a bigint in 0 .. 2^128-1");
   const t = Buffer.alloc(16);
   t.writeBigUInt64LE(sector & 0xffffffffffffffffn, 0);
   t.writeBigUInt64LE(sector >> 64n, 8);

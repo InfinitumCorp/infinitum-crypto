@@ -16,6 +16,8 @@ below change APIs, validation and packaging only, never the byte layout.
 ### Changed / security
 - Seal rejects salt != 32 bytes and GCM nonce != 12 bytes in TypeScript, Kotlin and Swift.
 - `migrateToGcm` rejects truncated headers with `Inf5Error`.
+- `tweakFromSector` throws `Inf5Error` (not a raw `RangeError`/`TypeError`) for anything but a `bigint`
+  in 0 .. 2^128-1. Tweak bytes for valid sectors are unchanged.
 - TypeScript seal paths (and `migrateToGcm`) require a `Uint8Array` plaintext and XTS a
   `Uint8Array` tweak, throwing `Inf5Error`. Untyped callers that passed a string (Node) or an
   `ArrayBuffer` (web) must now convert to bytes first.

@@ -16,7 +16,7 @@ const env = sealGcm(master, info, new TextEncoder().encode("hi"));
 openGcm(master, info, env);
 ```
 
-Browsers/Workers: import everything from `@infinitumcorp/crypto/web` (GCM only, async, no `node:` imports; `rewrap()` is available there too, GCM only).
+Browsers/Workers: import everything from `@infinitumcorp/crypto/web` (GCM only, async, no `node:` imports; `rewrap()` and `openAny()` are available there too, GCM only; XTS envelopes throw `Inf5Error` because WebCrypto has no AES-XTS, so open them with the Node entry or a native client).
 The published package ships only `dist/src/` plus docs (`files` whitelist); `prepare` builds it, and `test/package.test.ts` guards exports and the web import graph.
 
 `npm ci && npm test` (Node >= 24.7). Kotlin: `gradle -p android test`. Swift: `swift test` in `ios/` (macOS).

@@ -57,6 +57,17 @@ export async function sha512(d: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await s.digest("SHA-512", bs(d)));
 }
 
+/**
+ * Open any inf512-v1 envelope by header (parity with node.ts `openAny`). WebCrypto has no
+ * AES-XTS, so XTS envelopes throw a clear Inf5Error instead of a confusing GCM failure;
+ * open those with node.ts (or a native client). Malformed headers throw Inf5Error.
+ */
+export async function openAny(master: Uint8Array, info: string, env: Uint8Array): Promise<Uint8Array> {
+  const { alg } = F.parseHeader(env);
+  if (alg === F.ALG_XTS) throw new F.Inf5Error("XTS envelopes are not supported by the web entry; use node.ts");
+  return openGcm(master, info, env);
+}
+
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
   if (a.length !== b.length) return false;
   let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];

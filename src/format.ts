@@ -22,6 +22,8 @@ export const GCM_NONCE_LEN = 12;
 export const GCM_TAG_LEN = 16;
 export const XTS_TWEAK_LEN = 16;
 export const XTS_MIN_LEN = 16;
+/** Largest XTS plaintext: one data unit of 2^20 blocks (NIST SP 800-38E). Node/OpenSSL refuses more. */
+export const XTS_MAX_LEN = 16 * 1024 * 1024;
 export const MAC_LEN = 64;
 export const MASTER_LEN = 64;
 export const FORMAT_ID = "inf512-v1";
@@ -37,14 +39,25 @@ export function assertLen(b: Uint8Array, len: number, name: string): void {
   if (b.length !== len) throw new Inf5Error(`${name} must be ${len} bytes`);
 }
 
+/** toString rather than instanceof: a Uint8Array from another realm (vm, iframe) is still bytes. */
+export const isBytes = (v: unknown): v is Uint8Array => Object.prototype.toString.call(v) === "[object Uint8Array]";
+
+/**
+ * Check for all data that is about to be sealed. Untyped callers would otherwise get different
+ * results per platform (Node seals strings, WebCrypto seals ArrayBuffers), raw TypeErrors, or slip
+ * past the XTS size limits with a DataView or a wider typed array, whose `length` is not in bytes.
+ */
+export function assertSealPlaintext(pt: Uint8Array): void {
+  if (!isBytes(pt)) throw new Inf5Error("plaintext must be a Uint8Array");
+}
+
 /**
  * Check for every master key that is about to seal data: a 64-byte Uint8Array (Buffer included).
  * A length check alone lets untyped callers pass a 64-character string (hex text is only 256 bits)
  * or a wider typed array with 64 elements. Open paths do not apply this, so older data stays readable.
  */
 export function assertSealMaster(m: Uint8Array): void {
-  // toString rather than instanceof: a Uint8Array from another realm (vm, iframe) is still bytes.
-  if (Object.prototype.toString.call(m) !== "[object Uint8Array]" || m.length !== MASTER_LEN) {
+  if (!isBytes(m) || m.length !== MASTER_LEN) {
     throw new Inf5Error(`master key must be ${MASTER_LEN} bytes in a Uint8Array`);
   }
 }

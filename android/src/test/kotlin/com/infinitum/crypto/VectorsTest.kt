@@ -44,6 +44,11 @@ class VectorsTest {
         assertFailsWith<Inf5Exception> { Xts.crypt(h(v.getJSONObject("negative").getString("xtsEqualHalvesKey")), ByteArray(16), ByteArray(32), true) }
     }
 
+    @Test fun rejectsOverSizeXtsPlaintextOnSeal() {
+        val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }
+        assertFailsWith<Inf5Exception> { Xts.seal(m, "i", ByteArray(Xts.MAX_DATA_LEN + 1), ByteArray(16)) }
+    }
+
     @Test fun rejectsOverLongInfoOnSeal() {
         val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }; val pt = ByteArray(32)
         val long = "x".repeat(Inf5.MAX_INFO_BYTES + 1)

@@ -47,6 +47,11 @@ final class VectorsTests: XCTestCase {
         XCTAssertThrowsError(try Inf5Xts.crypt(key: eq, tweak: Data(count: 16), data: Data(count: 32), encrypt: true))
     }
 
+    func testRejectsOverSizeXtsPlaintextOnSeal() {
+        let m = Data((0..<Inf5.masterLen).map { UInt8($0) })
+        XCTAssertThrowsError(try Inf5Xts.seal(master: m, info: "i", plaintext: Data(count: Inf5Xts.maxDataLen + 1), tweak: Data(count: 16)))
+    }
+
     func testRejectsBadSaltAndNonceLengths() throws {
         let m = Data((0..<Inf5.masterLen).map { UInt8($0) }), info = Inf5.info(product: "test", purpose: "len", id: "1"), pt = Data(count: 32)
         for n in [0, 31, 33] {

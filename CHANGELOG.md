@@ -16,6 +16,12 @@ below change APIs, validation and packaging only, never the byte layout.
 ### Changed / security
 - Seal rejects salt != 32 bytes and GCM nonce != 12 bytes in TypeScript, Kotlin and Swift.
 - `migrateToGcm` rejects truncated headers with `Inf5Error`.
+- TypeScript seal paths (and `migrateToGcm`) require a `Uint8Array` plaintext and XTS a
+  `Uint8Array` tweak, throwing `Inf5Error`. Untyped callers that passed a string (Node) or an
+  `ArrayBuffer` (web) must now convert to bytes first.
+- XTS is limited to 16 MiB per envelope (`XTS_MAX_LEN`). Node already failed above that with a raw
+  `Error` and now throws `Inf5Error`; Kotlin and Swift seal now refuse it instead of writing envelopes
+  Node cannot open. Native open is unchanged.
 - `infoString` rejects empty or non-string components (and `|`) with `Inf5Error` instead of a plain
   `Error`; Kotlin `info()` / Swift `info()` also reject empty components. `Inf5Error.name` is `"Inf5Error"`.
 - `argon2idMaster` enforces a cost floor (memory >= 19456 KiB, passes >= 2; opt out only with

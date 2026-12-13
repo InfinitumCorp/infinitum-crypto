@@ -25,6 +25,7 @@ async function deriveKey(master: Uint8Array, salt: Uint8Array, info: string): Pr
 export async function sealGcm(master: Uint8Array, info: string, pt: Uint8Array,
   o: { salt?: Uint8Array; nonce?: Uint8Array } = {}): Promise<Uint8Array> {
   F.assertSealMaster(master);
+  F.assertSealPlaintext(pt);
   const salt = o.salt ?? globalThis.crypto.getRandomValues(new Uint8Array(F.SALT_LEN));
   const nonce = o.nonce ?? globalThis.crypto.getRandomValues(new Uint8Array(F.GCM_NONCE_LEN));
   F.assertLen(salt, F.SALT_LEN, "salt");

@@ -11,6 +11,9 @@ import javax.crypto.spec.SecretKeySpec
  * (which are produced by OpenSSL via Node). XTS is NOT authenticated: Inf5.sealXts adds HMAC-SHA-512.
  */
 object Xts {
+    /** Largest plaintext to seal: 2^20 blocks (NIST SP 800-38E), the most Node can open. */
+    const val MAX_DATA_LEN = 16 * 1024 * 1024
+
     private fun aes(key: ByteArray, enc: Boolean) = Cipher.getInstance("AES/ECB/NoPadding").apply {
         init(if (enc) Cipher.ENCRYPT_MODE else Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"))
     }
@@ -59,6 +62,7 @@ object Xts {
         if (master.size != Inf5.MASTER_LEN) throw Inf5Exception("master must be 64 bytes")
         Inf5.checkLen(salt, Inf5.SALT_LEN, "salt")
         Inf5.checkInfo(info)
+        if (pt.size > MAX_DATA_LEN) throw Inf5Exception("XTS takes at most $MAX_DATA_LEN bytes")
         val okm = Inf5.hkdfSha512(master, salt, info, 128)
         val body = Inf5.header(Inf5.ALG_XTS) + salt + tweak + crypt(okm.copyOfRange(0, 64), tweak, pt, true)
         return body + Inf5.hmacSha512(okm.copyOfRange(64, 128), body + info.toByteArray(Charsets.UTF_8))

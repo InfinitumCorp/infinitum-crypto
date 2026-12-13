@@ -30,7 +30,8 @@ alg 1 = GCM, alg 2 = XTS+HMAC. See `src/format.ts` and `vectors/inf512-v1.json`.
   that made it; `rewrap` it with a clean `newInfo`.
 - Seal paths require the master key to be a 64-byte `Uint8Array`, not a string or a wider typed array. This
   checks the type and size only; the caller must still supply random bytes.
-- XTS needs plaintext >= 16 bytes. Equal XTS key halves are rejected.
+- XTS needs plaintext >= 16 bytes and at most 16 MiB (2^20 blocks, NIST SP 800-38E) per envelope; split
+  larger files into several envelopes with distinct tweaks. Equal XTS key halves are rejected.
 - Kotlin implements XTS by composing IEEE 1619 over platform single-block AES (no stock JCE/Tink XTS). It is
   checked against OpenSSL-generated vectors; prefer a platform XTS if one becomes available.
 - Does not protect keys in a compromised running process, metadata (sizes, `info` strings, timing), or data

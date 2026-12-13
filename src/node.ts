@@ -71,6 +71,7 @@ export function xtsRaw(key: Uint8Array, tweak: Uint8Array, data: Uint8Array, enc
   assertXtsHalvesDiffer(key);
   if (tweak.length !== 16) throw new F.Inf5Error("tweak must be 16 bytes");
   if (data.length < F.XTS_MIN_LEN) throw new F.Inf5Error("XTS needs >= 16 bytes");
+  if (data.length > F.XTS_MAX_LEN) throw new F.Inf5Error(`XTS takes at most ${F.XTS_MAX_LEN} bytes`);
   const x = enc ? c.createCipheriv("aes-256-xts", key, tweak) : c.createDecipheriv("aes-256-xts", key, tweak);
   return u8(Buffer.concat([x.update(data), x.final()]));
 }

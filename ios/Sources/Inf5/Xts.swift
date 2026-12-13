@@ -3,6 +3,9 @@ import CommonCrypto
 
 /// AES-256-XTS via CommonCrypto (kCCModeXTS), plus the inf512-v1 XTS envelope with HMAC-SHA-512.
 public enum Inf5Xts {
+    /// Largest plaintext to seal: 2^20 blocks (NIST SP 800-38E), the most Node can open.
+    public static let maxDataLen = 16 * 1024 * 1024
+
     public static func tweak(fromSector s: UInt64) -> Data {
         var d = Data(count: 16)
         for i in 0..<8 { d[i] = UInt8((s >> (8 * UInt64(i))) & 0xff) }
@@ -31,7 +34,7 @@ public enum Inf5Xts {
         guard master.count == Inf5.masterLen else { throw Inf5Error.badKey }
         let salt = salt ?? Data((0..<Inf5.saltLen).map { _ in UInt8.random(in: 0...255) })
         guard salt.count == Inf5.saltLen else { throw Inf5Error.badKey }
-        guard info.utf8.count <= Inf5.maxInfoBytes else { throw Inf5Error.unsupported }
+        guard info.utf8.count <= Inf5.maxInfoBytes, plaintext.count <= maxDataLen else { throw Inf5Error.unsupported }
         let okm = Inf5.hkdf(master, salt: salt, info: info, length: 128)
         let ct = try crypt(key: okm.prefix(64), tweak: tweak, data: plaintext, encrypt: true)
         let body = Inf5.header(2) + salt + tweak + ct

@@ -22,6 +22,8 @@ export const GCM_NONCE_LEN = 12;
 export const GCM_TAG_LEN = 16;
 export const XTS_TWEAK_LEN = 16;
 export const XTS_MIN_LEN = 16;
+/** Largest XTS plaintext: one data unit of 2^20 blocks (NIST SP 800-38E). Node/OpenSSL refuses more. */
+export const XTS_MAX_LEN = 16 * 1024 * 1024;
 export const MAC_LEN = 64;
 export const MASTER_LEN = 64;
 export const FORMAT_ID = "inf512-v1";

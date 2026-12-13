@@ -82,6 +82,36 @@ class VectorsTest {
         }
     }
 
+    @Test fun migrateToGcmKeepsEnvelopesAndSealsLegacyData() {
+        val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }
+        for (name in listOf("gcm", "xtsEnvelope")) {
+            val a = v.getJSONArray(name)
+            for (i in 0 until a.length()) {
+                val env = h(a.getJSONObject(i).getString("envelope"))
+                assertContentEquals(env, Inf5.migrateToGcm(m, "i", env))
+            }
+        }
+        // Plaintext, a bare magic, a truncated header and an unknown alg are all legacy data.
+        val gcm = Inf5.sealGcm(m, "i", ByteArray(0)) // exactly the minimum GCM envelope
+        val unknownAlg = gcm.copyOf().also { it[5] = 3 }
+        for (legacy in listOf(ByteArray(0), "hello".toByteArray(), gcm.copyOf(4), gcm.copyOf(8), gcm.copyOf(gcm.size - 1), unknownAlg)) {
+            val out = Inf5.migrateToGcm(m, "i", legacy)
+            assertContentEquals(legacy, Inf5.openGcm(m, "i", out))
+            assertContentEquals(out, Inf5.migrateToGcm(m, "i", out))
+        }
+        // The XTS minimum is longer than the GCM one.
+        val xts = Xts.seal(m, "i", ByteArray(16), ByteArray(16))
+        assertContentEquals(xts, Inf5.migrateToGcm(m, "i", xts))
+        val cut = xts.copyOf(xts.size - 1)
+        assertContentEquals(cut, Inf5.openGcm(m, "i", Inf5.migrateToGcm(m, "i", cut)))
+    }
+
+    @Test fun migrateToGcmRejectsBadSealInput() {
+        val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }
+        assertFailsWith<Inf5Exception> { Inf5.migrateToGcm(ByteArray(32), "i", ByteArray(8)) }
+        assertFailsWith<Inf5Exception> { Inf5.migrateToGcm(m, "a\uD800", ByteArray(8)) }
+    }
+
     @Test fun rejectsOverSizeXtsPlaintextOnSeal() {
         val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }
         assertFailsWith<Inf5Exception> { Xts.seal(m, "i", ByteArray(Xts.MAX_DATA_LEN + 1), ByteArray(16)) }

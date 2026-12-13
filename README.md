@@ -51,6 +51,8 @@ try {
 
 Kotlin has the same pair, `Inf5.openAny(master, info, envelope)` and
 `Inf5.rewrap(oldMaster, newMaster, info, envelope, newInfo)`, for both algorithms. Swift does not yet.
+Kotlin also has `Inf5.migrateToGcm(master, info, data)`: data that is already an INF5 envelope is
+returned unchanged (a structural check, not authentication), anything else is sealed with AES-GCM.
 
 In browsers and Workers the same calls are async and GCM only:
 

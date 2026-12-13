@@ -105,6 +105,21 @@ object Inf5 {
         try { return c.doFinal(env, 52, env.size - 52) } catch (e: Exception) { throw Inf5Exception("authentication failed") }
     }
 
+    /**
+     * Wrap legacy/plaintext data (parity with the TS `migrateToGcm`): returns [data] unchanged if it is
+     * already an INF5 envelope (valid header and at least the minimum length for its alg), else seals it
+     * with AES-GCM. This is a structural check only; it does not authenticate the envelope.
+     */
+    fun migrateToGcm(master: ByteArray, info: String, data: ByteArray): ByteArray {
+        val alg = try { parseHeader(data) } catch (e: Inf5Exception) { null }
+        val min = when (alg) {
+            ALG_GCM -> HEADER_LEN + SALT_LEN + NONCE_LEN + TAG_LEN
+            ALG_XTS -> HEADER_LEN + SALT_LEN + TWEAK_LEN + 16 + MAC_LEN // at least one XTS block
+            else -> null
+        }
+        return if (min != null && data.size >= min) data else sealGcm(master, info, data)
+    }
+
     /** Open any inf512-v1 envelope, dispatching on the header alg byte (parity with the TS `openAny`). */
     fun openAny(master: ByteArray, info: String, env: ByteArray): ByteArray =
         if (parseHeader(env) == ALG_GCM) openGcm(master, info, env) else Xts.open(master, info, env)

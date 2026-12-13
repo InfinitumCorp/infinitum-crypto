@@ -49,6 +49,9 @@ try {
 }
 ```
 
+Kotlin has the same pair, `Inf5.openAny(master, info, envelope)` and
+`Inf5.rewrap(oldMaster, newMaster, info, envelope, newInfo)`, for both algorithms. Swift does not yet.
+
 In browsers and Workers the same calls are async and GCM only:
 
 ```ts

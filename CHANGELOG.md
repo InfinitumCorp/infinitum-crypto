@@ -10,6 +10,7 @@ below change APIs, validation and packaging only, never the byte layout.
   header dispatcher (Node: GCM and XTS; web: GCM, XTS throws a clear `Inf5Error`).
 - Typed conditional exports for `.` and `./web`, `files` whitelist (ships README, SECURITY-ENCRYPTION and CHANGELOG), `prepare` script, `sideEffects: false`.
 - Tests: rotation, web/node interop, packaging/exports guard, deterministic envelope fuzzing.
+- Kotlin `Inf5.openAny` and `Inf5.rewrap` (GCM and XTS), with the same behaviour as the Node entry.
 - README usage for `openAny`, `rewrap` (Node and web) and `argon2idMaster` params; a test type-checks
   and runs every README `ts` example so they cannot drift from the API.
 

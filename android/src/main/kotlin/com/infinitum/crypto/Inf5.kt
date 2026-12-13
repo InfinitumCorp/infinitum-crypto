@@ -36,10 +36,17 @@ object Inf5 {
         }
     }
 
-    private fun checkHeader(env: ByteArray, alg: Int) {
+    /** Validate the 8-byte header and return its alg byte (ALG_GCM or ALG_XTS). */
+    private fun parseHeader(env: ByteArray): Int {
         if (env.size < HEADER_LEN || !env.copyOfRange(0, 4).contentEquals(MAGIC)) throw Inf5Exception("bad magic")
         if (env[4].toInt() != 1 || env[6].toInt() != 1 || env[7].toInt() != 0) throw Inf5Exception("unsupported")
-        if (env[5].toInt() != alg) throw Inf5Exception("wrong algorithm")
+        val alg = env[5].toInt()
+        if (alg != ALG_GCM && alg != ALG_XTS) throw Inf5Exception("unsupported alg")
+        return alg
+    }
+
+    private fun checkHeader(env: ByteArray, alg: Int) {
+        if (parseHeader(env) != alg) throw Inf5Exception("wrong algorithm")
     }
 
     fun hmacSha512(key: ByteArray, data: ByteArray): ByteArray =
@@ -96,5 +103,32 @@ object Inf5 {
         c.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, nonce))
         c.updateAAD(env.copyOfRange(0, HEADER_LEN) + info.toByteArray(Charsets.UTF_8))
         try { return c.doFinal(env, 52, env.size - 52) } catch (e: Exception) { throw Inf5Exception("authentication failed") }
+    }
+
+    /** Open any inf512-v1 envelope, dispatching on the header alg byte (parity with the TS `openAny`). */
+    fun openAny(master: ByteArray, info: String, env: ByteArray): ByteArray =
+        if (parseHeader(env) == ALG_GCM) openGcm(master, info, env) else Xts.open(master, info, env)
+
+    /**
+     * Key rotation (parity with the TS `rewrap`): authenticate and decrypt [env] under [oldMaster], then
+     * re-seal it under [newMaster] with a fresh salt (and nonce for GCM). The alg is preserved and XTS
+     * envelopes keep their tweak. Throws [Inf5Exception], returning nothing, if authentication fails or
+     * neither the key nor the info changes. The intermediate plaintext is zeroed before returning.
+     */
+    fun rewrap(oldMaster: ByteArray, newMaster: ByteArray, info: String, env: ByteArray,
+               newInfo: String = info): ByteArray {
+        checkMaster(oldMaster); checkMaster(newMaster)
+        if (MessageDigest.isEqual(oldMaster, newMaster) && newInfo == info) {
+            throw Inf5Exception("rewrap needs a different master key or info")
+        }
+        val alg = parseHeader(env)
+        val pt = openAny(oldMaster, info, env)
+        try {
+            if (alg == ALG_GCM) return sealGcm(newMaster, newInfo, pt)
+            val t0 = HEADER_LEN + SALT_LEN
+            return Xts.seal(newMaster, newInfo, pt, env.copyOfRange(t0, t0 + TWEAK_LEN))
+        } finally {
+            pt.fill(0)
+        }
     }
 }

@@ -44,6 +44,44 @@ class VectorsTest {
         assertFailsWith<Inf5Exception> { Xts.crypt(h(v.getJSONObject("negative").getString("xtsEqualHalvesKey")), ByteArray(16), ByteArray(32), true) }
     }
 
+    @Test fun openAnyAndRewrapVectorEnvelopes() {
+        val next = ByteArray(Inf5.MASTER_LEN) { (it + 7).toByte() }
+        for (name in listOf("gcm", "xtsEnvelope")) {
+            val a = v.getJSONArray(name)
+            for (i in 0 until a.length()) { val k = a.getJSONObject(i)
+                val m = h(k.getString("master")); val info = k.getString("info"); val pt = h(k.getString("plaintext"))
+                val env = h(k.getString("envelope"))
+                assertContentEquals(pt, Inf5.openAny(m, info, env))
+                val out = Inf5.rewrap(m, next, info, env)
+                assertEquals(env[5], out[5])
+                assertEquals(env.size, out.size)
+                assertFalse(env.copyOfRange(8, 40).contentEquals(out.copyOfRange(8, 40)), "salt must be fresh")
+                if (name == "xtsEnvelope") assertContentEquals(env.copyOfRange(40, 56), out.copyOfRange(40, 56))
+                assertContentEquals(pt, Inf5.openAny(next, info, out))
+                assertFailsWith<Inf5Exception> { Inf5.openAny(m, info, out) }
+                val moved = Inf5.rewrap(m, m, info, env, "moved")
+                assertContentEquals(pt, Inf5.openAny(m, "moved", moved))
+            }
+        }
+    }
+
+    @Test fun rewrapRejectsBadInput() {
+        val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }; val next = ByteArray(Inf5.MASTER_LEN) { (it + 7).toByte() }
+        val env = Inf5.sealGcm(m, "i", ByteArray(32))
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(m, m.copyOf(), "i", env) }
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(next, m, "i", env) }
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(m, ByteArray(32), "i", env) }
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(ByteArray(32), next, "i", env) }
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(m, next, "i", env, "a\uD800") }
+        val tampered = env.copyOf(); tampered[env.size - 1] = (tampered[env.size - 1].toInt() xor 1).toByte()
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(m, next, "i", tampered) }
+        val unknownAlg = env.copyOf(); unknownAlg[5] = 3
+        assertFailsWith<Inf5Exception> { Inf5.openAny(m, "i", unknownAlg) }
+        for (short in listOf(ByteArray(0), env.copyOf(7), env.copyOf(8))) {
+            assertFailsWith<Inf5Exception> { Inf5.openAny(m, "i", short) }
+        }
+    }
+
     @Test fun rejectsOverSizeXtsPlaintextOnSeal() {
         val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }
         assertFailsWith<Inf5Exception> { Xts.seal(m, "i", ByteArray(Xts.MAX_DATA_LEN + 1), ByteArray(16)) }

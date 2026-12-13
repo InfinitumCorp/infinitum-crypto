@@ -2,6 +2,10 @@
 // Produces byte-identical GCM envelopes to node.ts.
 import * as F from "./format.js";
 
+// Re-exported so browser/Worker code needs only this entry (the root entry imports node:crypto).
+export * from "./format.js";
+export const randomMaster = (): Uint8Array => globalThis.crypto.getRandomValues(new Uint8Array(F.MASTER_LEN));
+
 const s = globalThis.crypto.subtle;
 const enc = new TextEncoder();
 const cat = (...p: Uint8Array[]) => {
@@ -22,6 +26,8 @@ export async function sealGcm(master: Uint8Array, info: string, pt: Uint8Array,
   o: { salt?: Uint8Array; nonce?: Uint8Array } = {}): Promise<Uint8Array> {
   const salt = o.salt ?? globalThis.crypto.getRandomValues(new Uint8Array(F.SALT_LEN));
   const nonce = o.nonce ?? globalThis.crypto.getRandomValues(new Uint8Array(F.GCM_NONCE_LEN));
+  F.assertLen(salt, F.SALT_LEN, "salt");
+  F.assertLen(nonce, F.GCM_NONCE_LEN, "nonce");
   const h = F.header(F.ALG_GCM);
   const key = await deriveKey(master, salt, info);
   const ct = new Uint8Array(await s.encrypt(
@@ -32,7 +38,7 @@ export async function sealGcm(master: Uint8Array, info: string, pt: Uint8Array,
 export async function openGcm(master: Uint8Array, info: string, env: Uint8Array): Promise<Uint8Array> {
   F.parseHeader(env);
   if (env[5] !== F.ALG_GCM) throw new F.Inf5Error("not a GCM envelope");
-  if (env.length < F.HEADER_LEN + F.SALT_LEN + F.GCM_NONCE_LEN + F.GCM_TAG_LEN) throw new F.Inf5Error("short envelope");
+  if (env.length < F.GCM_MIN_ENVELOPE) throw new F.Inf5Error("short envelope");
   let o = F.HEADER_LEN;
   const salt = env.subarray(o, (o += F.SALT_LEN));
   const nonce = env.subarray(o, (o += F.GCM_NONCE_LEN));
@@ -49,4 +55,45 @@ export async function hmacSha512(key: Uint8Array, data: Uint8Array): Promise<Uin
 }
 export async function sha512(d: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await s.digest("SHA-512", bs(d)));
+}
+
+/**
+ * Open any inf512-v1 envelope by header (parity with node.ts `openAny`). WebCrypto has no
+ * AES-XTS, so XTS envelopes throw a clear Inf5Error instead of a confusing GCM failure;
+ * open those with node.ts (or a native client). Malformed headers throw Inf5Error.
+ */
+export async function openAny(master: Uint8Array, info: string, env: Uint8Array): Promise<Uint8Array> {
+  const { alg } = F.parseHeader(env);
+  if (alg === F.ALG_XTS) throw new F.Inf5Error("XTS envelopes are not supported by the web entry; use node.ts");
+  return openGcm(master, info, env);
+}
+
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
+  if (a.length !== b.length) return false;
+  let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i];
+  return d === 0;
+};
+
+/**
+ * Key rotation (WebCrypto, GCM only): authenticate+decrypt `env` under `oldMaster`, then
+ * re-seal under `newMaster` with a fresh salt and nonce. Output is a standard GCM envelope
+ * readable by node.ts. XTS envelopes are rejected (WebCrypto has no XTS; use node.ts).
+ * The intermediate plaintext buffer is zeroed before returning.
+ */
+export async function rewrap(oldMaster: Uint8Array, newMaster: Uint8Array, info: string,
+  env: Uint8Array, newInfo: string = info): Promise<Uint8Array> {
+  if (oldMaster.length !== F.MASTER_LEN || newMaster.length !== F.MASTER_LEN) {
+    throw new F.Inf5Error("master key must be 64 bytes");
+  }
+  if (sameBytes(oldMaster, newMaster) && newInfo === info) {
+    throw new F.Inf5Error("rewrap needs a different master key or info");
+  }
+  const { alg } = F.parseHeader(env);
+  if (alg !== F.ALG_GCM) throw new F.Inf5Error("web rewrap supports GCM envelopes only");
+  const pt = await openGcm(oldMaster, info, env);
+  try {
+    return await sealGcm(newMaster, newInfo, pt);
+  } finally {
+    pt.fill(0);
+  }
 }

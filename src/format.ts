@@ -26,19 +26,35 @@ export const MAC_LEN = 64;
 export const MASTER_LEN = 64;
 export const FORMAT_ID = "inf512-v1";
 
+/** Smallest possible envelope per alg: GCM of empty plaintext, XTS of one block. */
+export const GCM_MIN_ENVELOPE = HEADER_LEN + SALT_LEN + GCM_NONCE_LEN + GCM_TAG_LEN;
+export const XTS_MIN_ENVELOPE = HEADER_LEN + SALT_LEN + XTS_TWEAK_LEN + XTS_MIN_LEN + MAC_LEN;
+
+/** Reject wrong-sized inputs before sealing: the result could never be opened. */
+export function assertLen(b: Uint8Array, len: number, name: string): void {
+  if (b.length !== len) throw new Inf5Error(`${name} must be ${len} bytes`);
+}
+
 export function header(alg: number): Uint8Array {
   return Uint8Array.from([...MAGIC, VERSION, alg, KDF_HKDF_SHA512, 0]);
 }
 
-/** info = "inf512-v1|<product>|<purpose>|<id>" */
+/**
+ * info = "inf512-v1|<product>|<purpose>|<id>". Components must be non-empty strings without
+ * '|' so distinct (product, purpose, id) triples can never map to the same info string
+ * (domain separation for HKDF and the AAD/MAC binding). Throws Inf5Error otherwise.
+ */
 export function infoString(product: string, purpose: string, id: string): string {
-  for (const p of [product, purpose, id]) {
-    if (p.includes("|")) throw new Error("info components must not contain '|'");
+  for (const [name, p] of [["product", product], ["purpose", purpose], ["id", id]] as const) {
+    if (typeof p !== "string" || p.length === 0) throw new Inf5Error(`info ${name} must be a non-empty string`);
+    if (p.includes("|")) throw new Inf5Error("info components must not contain '|'");
   }
   return `${FORMAT_ID}|${product}|${purpose}|${id}`;
 }
 
-export class Inf5Error extends Error {}
+export class Inf5Error extends Error {
+  override name = "Inf5Error";
+}
 
 export function parseHeader(b: Uint8Array): { alg: number } {
   if (b.length < HEADER_LEN) throw new Inf5Error("short envelope");

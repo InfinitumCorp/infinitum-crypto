@@ -46,4 +46,17 @@ final class VectorsTests: XCTestCase {
         let eq = hex((v["negative"] as! [String: Any])["xtsEqualHalvesKey"] as! String)
         XCTAssertThrowsError(try Inf5Xts.crypt(key: eq, tweak: Data(count: 16), data: Data(count: 32), encrypt: true))
     }
+
+    func testRejectsBadSaltAndNonceLengths() throws {
+        let m = Data((0..<Inf5.masterLen).map { UInt8($0) }), info = Inf5.info(product: "test", purpose: "len", id: "1"), pt = Data(count: 32)
+        for n in [0, 31, 33] {
+            XCTAssertThrowsError(try Inf5.sealGCM(master: m, info: info, plaintext: pt, salt: Data(count: n), nonce: Data(count: Inf5.nonceLen)))
+            XCTAssertThrowsError(try Inf5Xts.seal(master: m, info: info, plaintext: pt, tweak: Data(count: 16), salt: Data(count: n)))
+        }
+        for n in [0, 11, 13, 16] {
+            XCTAssertThrowsError(try Inf5.sealGCM(master: m, info: info, plaintext: pt, salt: Data(count: Inf5.saltLen), nonce: Data(count: n)))
+        }
+        let env = try Inf5.sealGCM(master: m, info: info, plaintext: pt, salt: Data(count: Inf5.saltLen), nonce: Data(count: Inf5.nonceLen))
+        XCTAssertEqual(try Inf5.openGCM(master: m, info: info, envelope: env), pt)
+    }
 }

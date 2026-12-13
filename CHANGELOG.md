@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to `@infinitumcorp/crypto`. The inf512-v1 envelope format is frozen; entries
+below change APIs, validation and packaging only, never the byte layout.
+
+## Unreleased
+
+### Added
+- `rewrap()` key rotation (Node: GCM and XTS, XTS keeps its tweak; web: GCM only) and `openAny()`
+  header dispatcher (Node: GCM and XTS; web: GCM, XTS throws a clear `Inf5Error`).
+- Typed conditional exports for `.` and `./web`, `files` whitelist (ships README, SECURITY-ENCRYPTION and CHANGELOG), `prepare` script, `sideEffects: false`.
+- Tests: rotation, web/node interop, packaging/exports guard, deterministic envelope fuzzing.
+
+### Changed / security
+- Seal rejects salt != 32 bytes and GCM nonce != 12 bytes in TypeScript, Kotlin and Swift.
+- `migrateToGcm` rejects truncated headers with `Inf5Error`.
+- `infoString` rejects empty or non-string components (and `|`) with `Inf5Error` instead of a plain
+  `Error`; Kotlin `info()` / Swift `info()` also reject empty components. `Inf5Error.name` is `"Inf5Error"`.
+- `./web` entry is self-contained (re-exports format helpers, no `node:` imports).
+
+### Fixed
+- `npm test` on Node 24: run `node --test` on the compiled test glob.
+
+## 0.1.0 - 2026-12-05
+- inf512-v1 envelope format, Node + WebCrypto implementation, Kotlin and Swift references,
+  known-answer vectors (KATs, IEEE 1619, RFC 9106).

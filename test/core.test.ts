@@ -91,6 +91,40 @@ test("migration wraps plaintext, leaves INF5 alone", () => {
   assert.deepEqual(N.openGcm(master, info, e), pt);
   assert.deepEqual(N.migrateToGcm(master, info, e), e);
 });
+test("seal rejects wrong-sized salt/nonce instead of emitting unopenable envelopes", async () => {
+  for (const n of [0, 16, 33]) {
+    const salt = new Uint8Array(n);
+    assert.throws(() => N.sealGcm(master, info, pt, { salt }), /salt must be 32/);
+    assert.throws(() => N.sealXts(master, info, pt, N.tweakFromSector(1n), { salt }), /salt must be 32/);
+    await assert.rejects(W.sealGcm(master, info, pt, { salt }), /salt must be 32/);
+  }
+  const nonce = new Uint8Array(16);
+  assert.throws(() => N.sealGcm(master, info, pt, { nonce }), /nonce must be 12/);
+  await assert.rejects(W.sealGcm(master, info, pt, { nonce }), /nonce must be 12/);
+});
+test("migration seals truncated header-only data, keeps minimum-size envelopes", () => {
+  for (const [alg, min] of [[F.ALG_GCM, F.GCM_MIN_ENVELOPE], [F.ALG_XTS, F.XTS_MIN_ENVELOPE]]) {
+    const short = new Uint8Array(min - 1);
+    short.set(F.header(alg));
+    const e = N.migrateToGcm(master, info, short);
+    assert.deepEqual(N.openGcm(master, info, e), short);
+  }
+  const g = N.sealGcm(master, info, new Uint8Array(0));
+  const x2 = N.sealXts(master, info, new Uint8Array(16), N.tweakFromSector(0n));
+  assert.equal(g.length, F.GCM_MIN_ENVELOPE);
+  assert.equal(x2.length, F.XTS_MIN_ENVELOPE);
+  for (const e of [g, x2]) assert.equal(N.migrateToGcm(master, info, e), e);
+});
+test("web entry is self-contained (format helpers, no node: imports)", async () => {
+  const i = W.infoString("app", "purpose", "1");
+  const m = W.randomMaster();
+  assert.equal(m.length, W.MASTER_LEN);
+  assert.deepEqual(await W.openGcm(m, i, await W.sealGcm(m, i, pt)), pt);
+  await assert.rejects(W.openGcm(W.randomMaster(), i, await W.sealGcm(m, i, pt)), W.Inf5Error);
+  for (const f of ["web.js", "format.js"]) {
+    assert.doesNotMatch(readFileSync(`dist/src/${f}`, "utf8"), /from ["']node:/);
+  }
+});
 test("web hmac/sha512 match node", async () => {
   assert.equal(x(await W.sha512(pt)), x(N.sha512(pt)));
   assert.equal(x(await W.hmacSha512(master, pt)), x(N.hmacSha512(master, pt)));

@@ -23,6 +23,8 @@ export function sealGcm(master: Uint8Array, info: string, pt: Uint8Array, o: Tes
   checkMaster(master);
   const salt = o.salt ?? u8(c.randomBytes(F.SALT_LEN));
   const nonce = o.nonce ?? u8(c.randomBytes(F.GCM_NONCE_LEN));
+  F.assertLen(salt, F.SALT_LEN, "salt");
+  F.assertLen(nonce, F.GCM_NONCE_LEN, "nonce");
   const h = F.header(F.ALG_GCM);
   const key = hkdfSha512(master, salt, info, 32);
   const ci = c.createCipheriv("aes-256-gcm", key, nonce);
@@ -35,8 +37,7 @@ export function openGcm(master: Uint8Array, info: string, env: Uint8Array): Uint
   checkMaster(master);
   F.parseHeader(env);
   if (env[5] !== F.ALG_GCM) throw new F.Inf5Error("not a GCM envelope");
-  const min = F.HEADER_LEN + F.SALT_LEN + F.GCM_NONCE_LEN + F.GCM_TAG_LEN;
-  if (env.length < min) throw new F.Inf5Error("short envelope");
+  if (env.length < F.GCM_MIN_ENVELOPE) throw new F.Inf5Error("short envelope");
   let o = F.HEADER_LEN;
   const salt = env.subarray(o, (o += F.SALT_LEN));
   const nonce = env.subarray(o, (o += F.GCM_NONCE_LEN));
@@ -74,6 +75,7 @@ export function xtsRaw(key: Uint8Array, tweak: Uint8Array, data: Uint8Array, enc
 export function sealXts(master: Uint8Array, info: string, pt: Uint8Array, tweak: Uint8Array, o: TestOverrides = {}): Uint8Array {
   checkMaster(master);
   const salt = o.salt ?? u8(c.randomBytes(F.SALT_LEN));
+  F.assertLen(salt, F.SALT_LEN, "salt");
   const h = F.header(F.ALG_XTS);
   const okm = hkdfSha512(master, salt, info, 128);
   const ct = xtsRaw(okm.subarray(0, 64), tweak, pt, true);
@@ -85,7 +87,7 @@ export function openXts(master: Uint8Array, info: string, env: Uint8Array): Uint
   checkMaster(master);
   F.parseHeader(env);
   if (env[5] !== F.ALG_XTS) throw new F.Inf5Error("not an XTS envelope");
-  if (env.length < F.HEADER_LEN + F.SALT_LEN + F.XTS_TWEAK_LEN + F.XTS_MIN_LEN + F.MAC_LEN) throw new F.Inf5Error("short envelope");
+  if (env.length < F.XTS_MIN_ENVELOPE) throw new F.Inf5Error("short envelope");
   const salt = env.subarray(F.HEADER_LEN, F.HEADER_LEN + F.SALT_LEN);
   const okm = hkdfSha512(master, salt, info, 128);
   const body = env.subarray(0, env.length - F.MAC_LEN);
@@ -106,9 +108,48 @@ export function argon2idMaster(password: Uint8Array, salt: Uint8Array, info: str
   return hkdfSha512(u8(tag), salt, info, F.MASTER_LEN);
 }
 
-/** Wrap legacy/plaintext data: returns env if already INF5, else seals plaintext. */
+/**
+ * Wrap legacy/plaintext data: returns it unchanged if it is already an INF5 envelope
+ * (valid header and at least the minimum length for its alg), else seals it.
+ * This is a structural check only; it does not authenticate the envelope.
+ */
 export function migrateToGcm(master: Uint8Array, info: string, data: Uint8Array): Uint8Array {
   let isInf5 = false;
-  try { F.parseHeader(data); isInf5 = true; } catch { /* legacy/plaintext */ }
+  try {
+    const { alg } = F.parseHeader(data);
+    isInf5 = data.length >= (alg === F.ALG_GCM ? F.GCM_MIN_ENVELOPE : F.XTS_MIN_ENVELOPE);
+  } catch { /* legacy/plaintext */ }
   return isInf5 ? data : sealGcm(master, info, data);
+}
+
+/** Open any inf512-v1 envelope, dispatching on the header alg byte. */
+export function openAny(master: Uint8Array, info: string, env: Uint8Array): Uint8Array {
+  const { alg } = F.parseHeader(env);
+  return alg === F.ALG_GCM ? openGcm(master, info, env) : openXts(master, info, env);
+}
+
+/**
+ * Key rotation: authenticate+decrypt `env` under `oldMaster`, then re-seal it under
+ * `newMaster` with a fresh salt (and fresh nonce for GCM). The alg is preserved; XTS
+ * envelopes keep their tweak so sector addressing does not change. `newInfo` defaults
+ * to `info`. Throws Inf5Error (and never returns data) if authentication fails.
+ * The intermediate plaintext buffer is zeroed before returning.
+ */
+export function rewrap(oldMaster: Uint8Array, newMaster: Uint8Array, info: string,
+  env: Uint8Array, newInfo: string = info): Uint8Array {
+  checkMaster(oldMaster);
+  checkMaster(newMaster);
+  if (ctEqual(oldMaster, newMaster) && newInfo === info) {
+    throw new F.Inf5Error("rewrap needs a different master key or info");
+  }
+  const { alg } = F.parseHeader(env);
+  const pt = openAny(oldMaster, info, env);
+  try {
+    if (alg === F.ALG_GCM) return sealGcm(newMaster, newInfo, pt);
+    const t0 = F.HEADER_LEN + F.SALT_LEN;
+    const tweak = Uint8Array.from(env.subarray(t0, t0 + F.XTS_TWEAK_LEN));
+    return sealXts(newMaster, newInfo, pt, tweak);
+  } finally {
+    pt.fill(0);
+  }
 }

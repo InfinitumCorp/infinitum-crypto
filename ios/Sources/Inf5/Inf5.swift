@@ -13,6 +13,7 @@ public enum Inf5 {
     static func header(_ alg: UInt8) -> Data { Data(magic + [1, alg, 1, 0]) }
 
     public static func info(product: String, purpose: String, id: String) -> String {
+        precondition(![product, purpose, id].contains { $0.isEmpty }, "info components must be non-empty")
         precondition(![product, purpose, id].contains { $0.contains("|") })
         return "\(formatID)|\(product)|\(purpose)|\(id)"
     }

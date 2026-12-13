@@ -14,6 +14,8 @@ below change APIs, validation and packaging only, never the byte layout.
 ### Changed / security
 - Seal rejects salt != 32 bytes and GCM nonce != 12 bytes in TypeScript, Kotlin and Swift.
 - `migrateToGcm` rejects truncated headers with `Inf5Error`.
+- `infoString` rejects empty or non-string components (and `|`) with `Inf5Error` instead of a plain
+  `Error`; Kotlin `info()` / Swift `info()` also reject empty components. `Inf5Error.name` is `"Inf5Error"`.
 - `./web` entry is self-contained (re-exports format helpers, no `node:` imports).
 
 ### Fixed

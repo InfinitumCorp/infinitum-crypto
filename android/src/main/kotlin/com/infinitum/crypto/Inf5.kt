@@ -27,6 +27,7 @@ object Inf5 {
     fun header(alg: Int) = MAGIC + byteArrayOf(1, alg.toByte(), 1, 0)
 
     fun info(product: String, purpose: String, id: String): String {
+        require(listOf(product, purpose, id).none { it.isEmpty() }) { "info components must be non-empty" }
         require(listOf(product, purpose, id).none { it.contains('|') }) { "'|' not allowed" }
         return "$FORMAT_ID|$product|$purpose|$id"
     }

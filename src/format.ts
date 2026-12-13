@@ -39,15 +39,22 @@ export function header(alg: number): Uint8Array {
   return Uint8Array.from([...MAGIC, VERSION, alg, KDF_HKDF_SHA512, 0]);
 }
 
-/** info = "inf512-v1|<product>|<purpose>|<id>" */
+/**
+ * info = "inf512-v1|<product>|<purpose>|<id>". Components must be non-empty strings without
+ * '|' so distinct (product, purpose, id) triples can never map to the same info string
+ * (domain separation for HKDF and the AAD/MAC binding). Throws Inf5Error otherwise.
+ */
 export function infoString(product: string, purpose: string, id: string): string {
-  for (const p of [product, purpose, id]) {
-    if (p.includes("|")) throw new Error("info components must not contain '|'");
+  for (const [name, p] of [["product", product], ["purpose", purpose], ["id", id]] as const) {
+    if (typeof p !== "string" || p.length === 0) throw new Inf5Error(`info ${name} must be a non-empty string`);
+    if (p.includes("|")) throw new Inf5Error("info components must not contain '|'");
   }
   return `${FORMAT_ID}|${product}|${purpose}|${id}`;
 }
 
-export class Inf5Error extends Error {}
+export class Inf5Error extends Error {
+  override name = "Inf5Error";
+}
 
 export function parseHeader(b: Uint8Array): { alg: number } {
   if (b.length < HEADER_LEN) throw new Inf5Error("short envelope");

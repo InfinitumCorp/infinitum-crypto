@@ -20,6 +20,17 @@ below change APIs, validation and packaging only, never the byte layout.
   `unsafeLowCost: true` for KATs/tests), rejects non-integer/zero/null params, parallelism > 255,
   memory < 8 KiB per lane and non-byte password/salt with `Inf5Error`. Exports `Argon2Params` and the
   `ARGON2_MIN_*` constants.
+- `info` is limited to 1024 UTF-8 bytes (`MAX_INFO_BYTES`), Node's HKDF maximum. `infoString` and every
+  seal path (TypeScript, Kotlin, Swift) refuse longer values, which Kotlin (and possibly Swift and
+  browsers) could previously seal into envelopes Node cannot open. Node and web report it as
+  `Inf5Error` instead of a raw platform error. Web/native open is not length-restricted.
+- `infoString` and every seal path (TypeScript, Kotlin) reject lone UTF-16 surrogates. UTF-8 encoding
+  replaced them (U+FFFD in JavaScript, `?` in Kotlin), so different ids could share one key and AAD and
+  platforms disagreed. Open paths are unchanged; `rewrap` of such data needs a clean `newInfo`.
+- Every TypeScript seal path rejects a non-string `info` with `Inf5Error`. Untyped callers could
+  previously seal with it: the web entry read `undefined` as empty (and `null` / numbers as text), and
+  Node turned arrays into bytes such that `["a"]` and `["b"]` shared one key and AAD. Open paths are
+  unchanged; data the web entry sealed with an `undefined` info opens with `""`.
 - `./web` entry is self-contained (re-exports format helpers, no `node:` imports).
 
 ### Fixed

@@ -9,13 +9,16 @@ public enum Inf5 {
     public static let formatID = "inf512-v1"
     static let magic: [UInt8] = [0x49, 0x4e, 0x46, 0x35]
     public static let headerLen = 8, saltLen = 32, nonceLen = 12, tagLen = 16, macLen = 64, masterLen = 64
+    public static let maxInfoBytes = 1024 // Node's HKDF limit
 
     static func header(_ alg: UInt8) -> Data { Data(magic + [1, alg, 1, 0]) }
 
     public static func info(product: String, purpose: String, id: String) -> String {
         precondition(![product, purpose, id].contains { $0.isEmpty }, "info components must be non-empty")
         precondition(![product, purpose, id].contains { $0.contains("|") })
-        return "\(formatID)|\(product)|\(purpose)|\(id)"
+        let s = "\(formatID)|\(product)|\(purpose)|\(id)"
+        precondition(s.utf8.count <= maxInfoBytes, "info too long")
+        return s
     }
 
     static func checkHeader(_ e: Data, alg: UInt8) throws {
@@ -40,6 +43,7 @@ public enum Inf5 {
         let salt = salt ?? Data((0..<saltLen).map { _ in UInt8.random(in: 0...255) })
         // Reject wrong-sized salt/nonce (CryptoKit accepts nonces longer than 12 bytes; openGCM would not).
         guard salt.count == saltLen, nonce.map({ $0.count == nonceLen }) ?? true else { throw Inf5Error.badKey }
+        guard info.utf8.count <= maxInfoBytes else { throw Inf5Error.unsupported }
         let n = try nonce.map { try AES.GCM.Nonce(data: $0) } ?? AES.GCM.Nonce()
         let h = header(1)
         let key = SymmetricKey(data: hkdf(master, salt: salt, info: info, length: 32))

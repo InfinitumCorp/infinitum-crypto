@@ -44,6 +44,25 @@ class VectorsTest {
         assertFailsWith<Inf5Exception> { Xts.crypt(h(v.getJSONObject("negative").getString("xtsEqualHalvesKey")), ByteArray(16), ByteArray(32), true) }
     }
 
+    @Test fun rejectsOverLongInfoOnSeal() {
+        val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }; val pt = ByteArray(32)
+        val long = "x".repeat(Inf5.MAX_INFO_BYTES + 1)
+        Inf5.sealGcm(m, "x".repeat(Inf5.MAX_INFO_BYTES), pt)
+        assertFailsWith<Inf5Exception> { Inf5.sealGcm(m, long, pt) }
+        assertFailsWith<Inf5Exception> { Xts.seal(m, long, pt, ByteArray(16)) }
+        assertFailsWith<IllegalArgumentException> { Inf5.info("p", "q", long) }
+    }
+
+    @Test fun rejectsLoneSurrogatesInInfoOnSeal() {
+        val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }; val pt = ByteArray(32)
+        for (bad in listOf("a\uD800", "\uDC00a", "a\uDC00\uD800")) {
+            assertFailsWith<Inf5Exception> { Inf5.sealGcm(m, bad, pt) }
+            assertFailsWith<Inf5Exception> { Xts.seal(m, bad, pt, ByteArray(16)) }
+            assertFailsWith<IllegalArgumentException> { Inf5.info("p", "q", bad) }
+        }
+        Inf5.sealGcm(m, Inf5.info("p", "q", "\uD83D\uDE00"), pt)
+    }
+
     @Test fun rejectsBadSaltAndNonceLengths() {
         val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }; val info = Inf5.info("test", "len", "1"); val pt = ByteArray(32)
         for (n in listOf(0, 31, 33)) {

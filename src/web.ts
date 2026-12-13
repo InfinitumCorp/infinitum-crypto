@@ -28,6 +28,7 @@ export async function sealGcm(master: Uint8Array, info: string, pt: Uint8Array,
   const nonce = o.nonce ?? globalThis.crypto.getRandomValues(new Uint8Array(F.GCM_NONCE_LEN));
   F.assertLen(salt, F.SALT_LEN, "salt");
   F.assertLen(nonce, F.GCM_NONCE_LEN, "nonce");
+  F.assertSealInfo(info); // browsers may accept a longer info, but Node could never open the result
   const h = F.header(F.ALG_GCM);
   const key = await deriveKey(master, salt, info);
   const ct = new Uint8Array(await s.encrypt(
@@ -42,7 +43,11 @@ export async function openGcm(master: Uint8Array, info: string, env: Uint8Array)
   let o = F.HEADER_LEN;
   const salt = env.subarray(o, (o += F.SALT_LEN));
   const nonce = env.subarray(o, (o += F.GCM_NONCE_LEN));
-  const key = await deriveKey(master, salt, info);
+  // Not length-checked up front: some runtimes can still open long-info data sealed earlier.
+  const key = await deriveKey(master, salt, info).catch((e: unknown) => {
+    F.assertInfo(info); // report an over-long info as Inf5Error, not a platform DOMException
+    throw e;
+  });
   try {
     return new Uint8Array(await s.decrypt({ name: "AES-GCM", iv: bs(nonce), tagLength: 128,
       additionalData: bs(cat(env.subarray(0, F.HEADER_LEN), enc.encode(info))) }, key, bs(env.subarray(o))));

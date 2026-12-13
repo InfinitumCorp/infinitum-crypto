@@ -58,6 +58,7 @@ object Xts {
              salt: ByteArray = ByteArray(Inf5.SALT_LEN).also { java.security.SecureRandom().nextBytes(it) }): ByteArray {
         if (master.size != Inf5.MASTER_LEN) throw Inf5Exception("master must be 64 bytes")
         Inf5.checkLen(salt, Inf5.SALT_LEN, "salt")
+        Inf5.checkInfo(info)
         val okm = Inf5.hkdfSha512(master, salt, info, 128)
         val body = Inf5.header(Inf5.ALG_XTS) + salt + tweak + crypt(okm.copyOfRange(0, 64), tweak, pt, true)
         return body + Inf5.hmacSha512(okm.copyOfRange(64, 128), body + info.toByteArray(Charsets.UTF_8))

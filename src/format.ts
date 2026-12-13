@@ -25,6 +25,8 @@ export const XTS_MIN_LEN = 16;
 export const MAC_LEN = 64;
 export const MASTER_LEN = 64;
 export const FORMAT_ID = "inf512-v1";
+/** Largest `info` (UTF-8 bytes) every platform can use: Node's HKDF refuses anything longer. */
+export const MAX_INFO_BYTES = 1024;
 
 /** Smallest possible envelope per alg: GCM of empty plaintext, XTS of one block. */
 export const GCM_MIN_ENVELOPE = HEADER_LEN + SALT_LEN + GCM_NONCE_LEN + GCM_TAG_LEN;
@@ -39,17 +41,40 @@ export function header(alg: number): Uint8Array {
   return Uint8Array.from([...MAGIC, VERSION, alg, KDF_HKDF_SHA512, 0]);
 }
 
+/** Reject an `info` that Node could never derive a key for. */
+export function assertInfo(info: string): void {
+  if (new TextEncoder().encode(info).length > MAX_INFO_BYTES) {
+    throw new Inf5Error(`info must be at most ${MAX_INFO_BYTES} UTF-8 bytes`);
+  }
+}
+
+/**
+ * Check for every `info` that is about to seal data: it must be a string, pass `assertInfo`, and
+ * have no lone UTF-16 surrogates. UTF-8 encoding turns each of those into U+FFFD, so different strings
+ * would share one key and AAD. Non-strings from untyped callers are just as bad: WebCrypto's encoder
+ * reads `undefined` as empty, and `Buffer.from(["a"])` is the same byte as `Buffer.from(["b"])`.
+ * Open paths do not apply this, so envelopes sealed earlier stay readable.
+ */
+export function assertSealInfo(info: string): void {
+  if (typeof info !== "string") throw new Inf5Error("info must be a string");
+  if (/\p{Surrogate}/u.test(info)) throw new Inf5Error("info must not contain lone surrogates");
+  assertInfo(info);
+}
+
 /**
  * info = "inf512-v1|<product>|<purpose>|<id>". Components must be non-empty strings without
  * '|' so distinct (product, purpose, id) triples can never map to the same info string
- * (domain separation for HKDF and the AAD/MAC binding). Throws Inf5Error otherwise.
+ * (domain separation for HKDF and the AAD/MAC binding), and the whole string must be well-formed
+ * UTF-16 and fit in MAX_INFO_BYTES. Throws Inf5Error otherwise.
  */
 export function infoString(product: string, purpose: string, id: string): string {
   for (const [name, p] of [["product", product], ["purpose", purpose], ["id", id]] as const) {
     if (typeof p !== "string" || p.length === 0) throw new Inf5Error(`info ${name} must be a non-empty string`);
     if (p.includes("|")) throw new Inf5Error("info components must not contain '|'");
   }
-  return `${FORMAT_ID}|${product}|${purpose}|${id}`;
+  const info = `${FORMAT_ID}|${product}|${purpose}|${id}`;
+  assertSealInfo(info);
+  return info;
 }
 
 export class Inf5Error extends Error {

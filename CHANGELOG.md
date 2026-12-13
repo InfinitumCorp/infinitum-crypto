@@ -16,6 +16,10 @@ below change APIs, validation and packaging only, never the byte layout.
 - `migrateToGcm` rejects truncated headers with `Inf5Error`.
 - `infoString` rejects empty or non-string components (and `|`) with `Inf5Error` instead of a plain
   `Error`; Kotlin `info()` / Swift `info()` also reject empty components. `Inf5Error.name` is `"Inf5Error"`.
+- `argon2idMaster` enforces a cost floor (memory >= 19456 KiB, passes >= 2; opt out only with
+  `unsafeLowCost: true` for KATs/tests), rejects non-integer/zero/null params, parallelism > 255,
+  memory < 8 KiB per lane and non-byte password/salt with `Inf5Error`. Exports `Argon2Params` and the
+  `ARGON2_MIN_*` constants.
 - `./web` entry is self-contained (re-exports format helpers, no `node:` imports).
 
 ### Fixed

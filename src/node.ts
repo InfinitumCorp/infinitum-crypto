@@ -97,13 +97,40 @@ export function openXts(master: Uint8Array, info: string, env: Uint8Array): Uint
   return xtsRaw(okm.subarray(0, 64), body.subarray(t0, t0 + 16), body.subarray(t0 + 16), false);
 }
 
-/** Argon2id (RFC 9106) -> 64-byte master via HKDF-SHA-512. Defaults: m=64MiB,t=3,p=1. */
+/** Minimum Argon2id cost accepted without `unsafeLowCost` (OWASP floor: 19 MiB, 2 passes). */
+export const ARGON2_MIN_MEMORY_KIB = 19456;
+export const ARGON2_MIN_PASSES = 2;
+export const ARGON2_MAX_PARALLELISM = 255;
+
+export interface Argon2Params {
+  memory?: number; passes?: number; parallelism?: number;
+  /** Skip the cost floor. Only for known-answer vectors and tests; never for real passwords. */
+  unsafeLowCost?: boolean;
+}
+
+const isPosInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+/**
+ * Argon2id (RFC 9106) -> 64-byte master via HKDF-SHA-512. Defaults: m=64MiB,t=3,p=1.
+ * Rejects (Inf5Error) non-integer params, parallelism outside 1..255, memory < 8*parallelism,
+ * and, unless `unsafeLowCost` is set, memory < 19 MiB or passes < 2.
+ */
 export function argon2idMaster(password: Uint8Array, salt: Uint8Array, info: string,
-  p: { memory?: number; passes?: number; parallelism?: number } = {}): Uint8Array {
-  if (salt.length < 16) throw new F.Inf5Error("salt must be >= 16 bytes");
+  p: Argon2Params = {}): Uint8Array {
+  if (!(password instanceof Uint8Array)) throw new F.Inf5Error("password must be bytes");
+  if (!(salt instanceof Uint8Array) || salt.length < 16) throw new F.Inf5Error("salt must be >= 16 bytes");
+  // `=== undefined` (not `??`) so an explicit null is rejected instead of silently defaulted.
+  const memory = p.memory === undefined ? 65536 : p.memory;
+  const passes = p.passes === undefined ? 3 : p.passes;
+  const parallelism = p.parallelism === undefined ? 1 : p.parallelism;
+  if (!isPosInt(memory) || !isPosInt(passes) || !isPosInt(parallelism))
+    throw new F.Inf5Error("argon2 memory/passes/parallelism must be positive integers");
+  if (parallelism > ARGON2_MAX_PARALLELISM) throw new F.Inf5Error("argon2 parallelism must be <= 255");
+  if (memory < 8 * parallelism) throw new F.Inf5Error("argon2 memory must be >= 8 KiB per lane");
+  if (!p.unsafeLowCost && (memory < ARGON2_MIN_MEMORY_KIB || passes < ARGON2_MIN_PASSES))
+    throw new F.Inf5Error(`argon2 cost below floor (memory >= ${ARGON2_MIN_MEMORY_KIB} KiB, passes >= ${ARGON2_MIN_PASSES})`);
   const tag = c.argon2Sync("argon2id", {
-    message: password, nonce: salt, parallelism: p.parallelism ?? 1,
-    tagLength: 64, memory: p.memory ?? 65536, passes: p.passes ?? 3,
+    message: password, nonce: salt, parallelism, tagLength: 64, memory, passes,
   });
   return hkdfSha512(u8(tag), salt, info, F.MASTER_LEN);
 }

@@ -59,7 +59,7 @@ test("argon2id RFC 9106 vector", () => {
     parallelism: 4, tagLength: 32, memory: 32, passes: 3 });
   assert.equal(tag.toString("hex"), "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659");
   const a = V.argon2idMaster[0];
-  const m = N.argon2idMaster(h(a.password), h(a.salt), a.info, { memory: a.memoryKiB, passes: a.passes, parallelism: a.parallelism });
+  const m = N.argon2idMaster(h(a.password), h(a.salt), a.info, { memory: a.memoryKiB, passes: a.passes, parallelism: a.parallelism, unsafeLowCost: true });
   assert.equal(x(m), a.master);
 });
 test("tamper, wrong key, wrong info fail", () => {

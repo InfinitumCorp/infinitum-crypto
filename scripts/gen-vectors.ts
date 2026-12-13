@@ -22,7 +22,7 @@ const xts = (pt: Uint8Array, sector: bigint) => {
 };
 const xtsKey = seq(64, 1, 3);
 const rawPt = seq(48, 7);
-const ap = N.argon2idMaster(new TextEncoder().encode("correct horse"), seq(16, 0x10), info, { memory: 64, passes: 2, parallelism: 1 });
+const ap = N.argon2idMaster(new TextEncoder().encode("correct horse"), seq(16, 0x10), info, { memory: 64, passes: 2, parallelism: 1, unsafeLowCost: true });
 
 const out = {
   format: F.FORMAT_ID,

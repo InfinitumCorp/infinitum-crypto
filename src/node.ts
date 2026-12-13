@@ -116,13 +116,15 @@ const isPosInt = (v: unknown): v is number => typeof v === "number" && Number.is
 
 /**
  * Argon2id (RFC 9106) -> 64-byte master via HKDF-SHA-512. Defaults: m=64MiB,t=3,p=1.
- * Rejects (Inf5Error) non-integer params, parallelism outside 1..255, memory < 8*parallelism,
+ * Rejects (Inf5Error) a non-string info, non-integer params, parallelism outside 1..255, memory < 8*parallelism,
  * and, unless `unsafeLowCost` is set, memory < 19 MiB or passes < 2.
  */
 export function argon2idMaster(password: Uint8Array, salt: Uint8Array, info: string,
   p: Argon2Params = {}): Uint8Array {
   if (!(password instanceof Uint8Array)) throw new F.Inf5Error("password must be bytes");
   if (!(salt instanceof Uint8Array) || salt.length < 16) throw new F.Inf5Error("salt must be >= 16 bytes");
+  // Type only: this also re-derives masters for existing data, so the other seal checks stay on seal.
+  if (typeof info !== "string") throw new F.Inf5Error("info must be a string");
   // `=== undefined` (not `??`) so an explicit null is rejected instead of silently defaulted.
   const memory = p.memory === undefined ? 65536 : p.memory;
   const passes = p.passes === undefined ? 3 : p.passes;

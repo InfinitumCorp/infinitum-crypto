@@ -37,6 +37,8 @@ below change APIs, validation and packaging only, never the byte layout.
   `Uint8Array`. Only the length was checked, so Node sealed under a 64-character string, and both
   entries accepted wider typed arrays with 64 elements. Open paths are unchanged; `rewrap` such data
   to a real 64-byte key.
+- `argon2idMaster` rejects a non-string `info` with `Inf5Error`. Untyped callers passing `["a"]` or
+  `["b"]` got the same master key. Derivation from string `info` is unchanged.
 - `./web` entry is self-contained (re-exports format helpers, no `node:` imports).
 
 ### Fixed

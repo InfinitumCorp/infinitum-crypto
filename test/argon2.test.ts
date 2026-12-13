@@ -55,3 +55,11 @@ test("short or non-byte salt and non-byte password throw Inf5Error", () => {
   assert.throws(() => loose("password", salt, info), isInf5);
   assert.throws(() => loose(pw, "0123456789abcdef0123", info), isInf5);
 });
+
+test("non-string info throws Inf5Error (arrays would otherwise derive one shared master)", () => {
+  const loose = N.argon2idMaster as unknown as (...a: unknown[]) => Uint8Array;
+  const p = { memory: 64, passes: 2, unsafeLowCost: true };
+  for (const v of [["a"], ["b"], undefined, null, 1, {}]) {
+    assert.throws(() => loose(pw, salt, v, p), isInf5, `info=${JSON.stringify(v)}`);
+  }
+});

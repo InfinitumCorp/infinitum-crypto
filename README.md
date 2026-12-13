@@ -73,7 +73,7 @@ the params next to the data: you need the same values to derive the same key aga
 | `passes` | 3 | at least 2 |
 | `parallelism` | 1 | 1 to 255 |
 
-Values must be positive integers and the salt at least 16 bytes. `unsafeLowCost: true` skips
+Values must be positive integers, the salt at least 16 bytes and `info` a string. `unsafeLowCost: true` skips
 the 19456 KiB / 2 passes floor; it exists for known-answer tests, never for real passwords.
 
 ```ts

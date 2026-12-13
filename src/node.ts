@@ -11,7 +11,8 @@ export const sha512 = (d: Uint8Array) => u8(c.createHash("sha512").update(d).dig
 export const hmacSha512 = (k: Uint8Array, d: Uint8Array) => u8(c.createHmac("sha512", k).update(d).digest());
 export const randomMaster = () => u8(c.randomBytes(F.MASTER_LEN));
 export function ctEqual(a: Uint8Array, b: Uint8Array): boolean {
-  return a.length === b.length && c.timingSafeEqual(a, b);
+  // byteLength too: timingSafeEqual throws on a mismatch, and rewrap still takes odd old keys.
+  return a.length === b.length && a.byteLength === b.byteLength && c.timingSafeEqual(a, b);
 }
 function checkMaster(m: Uint8Array) {
   if (m.length !== F.MASTER_LEN) throw new F.Inf5Error("master key must be 64 bytes");
@@ -21,7 +22,7 @@ const cat = (...p: Uint8Array[]) => u8(Buffer.concat(p));
 export interface TestOverrides { salt?: Uint8Array; nonce?: Uint8Array; tweak?: Uint8Array }
 
 export function sealGcm(master: Uint8Array, info: string, pt: Uint8Array, o: TestOverrides = {}): Uint8Array {
-  checkMaster(master);
+  F.assertSealMaster(master);
   const salt = o.salt ?? u8(c.randomBytes(F.SALT_LEN));
   const nonce = o.nonce ?? u8(c.randomBytes(F.GCM_NONCE_LEN));
   F.assertLen(salt, F.SALT_LEN, "salt");
@@ -75,7 +76,7 @@ export function xtsRaw(key: Uint8Array, tweak: Uint8Array, data: Uint8Array, enc
 }
 
 export function sealXts(master: Uint8Array, info: string, pt: Uint8Array, tweak: Uint8Array, o: TestOverrides = {}): Uint8Array {
-  checkMaster(master);
+  F.assertSealMaster(master);
   const salt = o.salt ?? u8(c.randomBytes(F.SALT_LEN));
   F.assertLen(salt, F.SALT_LEN, "salt");
   F.assertSealInfo(info);
@@ -115,13 +116,15 @@ const isPosInt = (v: unknown): v is number => typeof v === "number" && Number.is
 
 /**
  * Argon2id (RFC 9106) -> 64-byte master via HKDF-SHA-512. Defaults: m=64MiB,t=3,p=1.
- * Rejects (Inf5Error) non-integer params, parallelism outside 1..255, memory < 8*parallelism,
+ * Rejects (Inf5Error) a non-string info, non-integer params, parallelism outside 1..255, memory < 8*parallelism,
  * and, unless `unsafeLowCost` is set, memory < 19 MiB or passes < 2.
  */
 export function argon2idMaster(password: Uint8Array, salt: Uint8Array, info: string,
   p: Argon2Params = {}): Uint8Array {
   if (!(password instanceof Uint8Array)) throw new F.Inf5Error("password must be bytes");
   if (!(salt instanceof Uint8Array) || salt.length < 16) throw new F.Inf5Error("salt must be >= 16 bytes");
+  // Type only: this also re-derives masters for existing data, so the other seal checks stay on seal.
+  if (typeof info !== "string") throw new F.Inf5Error("info must be a string");
   // `=== undefined` (not `??`) so an explicit null is rejected instead of silently defaulted.
   const memory = p.memory === undefined ? 65536 : p.memory;
   const passes = p.passes === undefined ? 3 : p.passes;
@@ -168,7 +171,7 @@ export function openAny(master: Uint8Array, info: string, env: Uint8Array): Uint
 export function rewrap(oldMaster: Uint8Array, newMaster: Uint8Array, info: string,
   env: Uint8Array, newInfo: string = info): Uint8Array {
   checkMaster(oldMaster);
-  checkMaster(newMaster);
+  F.assertSealMaster(newMaster);
   if (ctEqual(oldMaster, newMaster) && newInfo === info) {
     throw new F.Inf5Error("rewrap needs a different master key or info");
   }

@@ -10,6 +10,8 @@ below change APIs, validation and packaging only, never the byte layout.
   header dispatcher (Node: GCM and XTS; web: GCM, XTS throws a clear `Inf5Error`).
 - Typed conditional exports for `.` and `./web`, `files` whitelist (ships README, SECURITY-ENCRYPTION and CHANGELOG), `prepare` script, `sideEffects: false`.
 - Tests: rotation, web/node interop, packaging/exports guard, deterministic envelope fuzzing.
+- README usage for `openAny`, `rewrap` (Node and web) and `argon2idMaster` params; a test type-checks
+  and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
 - Seal rejects salt != 32 bytes and GCM nonce != 12 bytes in TypeScript, Kotlin and Swift.
@@ -31,6 +33,12 @@ below change APIs, validation and packaging only, never the byte layout.
   previously seal with it: the web entry read `undefined` as empty (and `null` / numbers as text), and
   Node turned arrays into bytes such that `["a"]` and `["b"]` shared one key and AAD. Open paths are
   unchanged; data the web entry sealed with an `undefined` info opens with `""`.
+- Every TypeScript seal path (and the new key in `rewrap`) requires the master key to be a 64-byte
+  `Uint8Array`. Only the length was checked, so Node sealed under a 64-character string, and both
+  entries accepted wider typed arrays with 64 elements. Open paths are unchanged; `rewrap` such data
+  to a real 64-byte key.
+- `argon2idMaster` rejects a non-string `info` with `Inf5Error`. Untyped callers passing `["a"]` or
+  `["b"]` got the same master key. Derivation from string `info` is unchanged.
 - `./web` entry is self-contained (re-exports format helpers, no `node:` imports).
 
 ### Fixed

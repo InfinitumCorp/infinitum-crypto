@@ -21,9 +21,68 @@ The published package ships only `dist/src/` plus docs (`files` whitelist); `pre
 
 `npm ci && npm test` (Node >= 24.7). Kotlin: `gradle -p android test`. Swift: `swift test` in `ios/` (macOS).
 
-## Key rotation (Node)
+## Opening and key rotation
 
+`openAny(master, info, envelope)` opens either a GCM or an XTS envelope by its header.
 `rewrap(oldMaster, newMaster, info, envelope, newInfo?)` authenticates an envelope under
-the old master key and re-seals it under the new one with a fresh salt/nonce. The algorithm
-is preserved and XTS envelopes keep their tweak. Tampered input or a wrong old key throws
-`Inf5Error`. `openAny(master, info, envelope)` opens either GCM or XTS envelopes by header.
+the old master key and re-seals it under the new one with a fresh salt (and nonce for GCM).
+The algorithm is preserved and XTS envelopes keep their tweak. Tampered input or a wrong old
+key throws `Inf5Error`. Rewrap needs a different master key or a different `newInfo`.
+
+```ts
+import { sealXts, openAny, rewrap, tweakFromSector, infoString, randomMaster, Inf5Error }
+  from "@infinitumcorp/crypto";
+
+const oldMaster = randomMaster();
+const newMaster = randomMaster();
+const info = infoString("myapp", "disk", "volume-1");
+const sector = new Uint8Array(512); // XTS needs at least 16 bytes
+const env = sealXts(oldMaster, info, sector, tweakFromSector(7n));
+
+const rotated = rewrap(oldMaster, newMaster, info, env);
+openAny(newMaster, info, rotated); // the 512 bytes again
+
+try {
+  openAny(oldMaster, info, rotated);
+} catch (e) {
+  if (!(e instanceof Inf5Error)) throw e; // authentication failed
+}
+```
+
+In browsers and Workers the same calls are async and GCM only:
+
+```ts
+import { sealGcm, openAny, rewrap, infoString, randomMaster } from "@infinitumcorp/crypto/web";
+
+const oldMaster = randomMaster();
+const newMaster = randomMaster();
+const info = infoString("myapp", "notes", "note-42");
+const env = await sealGcm(oldMaster, info, new TextEncoder().encode("hi"));
+const rotated = await rewrap(oldMaster, newMaster, info, env);
+await openAny(newMaster, info, rotated);
+```
+
+## Master key from a password (Node)
+
+`argon2idMaster(password, salt, info, params?)` returns a 64-byte master. Store the salt and
+the params next to the data: you need the same values to derive the same key again.
+
+| param | default | limits |
+| --- | --- | --- |
+| `memory` (KiB) | 65536 | at least 19456, and at least 8 per lane |
+| `passes` | 3 | at least 2 |
+| `parallelism` | 1 | 1 to 255 |
+
+Values must be positive integers, the salt at least 16 bytes and `info` a string. `unsafeLowCost: true` skips
+the 19456 KiB / 2 passes floor; it exists for known-answer tests, never for real passwords.
+
+```ts
+import { argon2idMaster, sealGcm, infoString } from "@infinitumcorp/crypto";
+import { randomBytes } from "node:crypto";
+
+const salt = randomBytes(16); // not secret; store it
+const params = { memory: 65536, passes: 3, parallelism: 1 };
+const info = infoString("myapp", "vault", "user-1");
+const master = argon2idMaster(new TextEncoder().encode("correct horse battery"), salt, info, params);
+sealGcm(master, info, new TextEncoder().encode("secret note"));
+```

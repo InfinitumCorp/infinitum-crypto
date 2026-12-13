@@ -8,7 +8,7 @@ below change APIs, validation and packaging only, never the byte layout.
 ### Added
 - `rewrap()` key rotation (Node: GCM and XTS, XTS keeps its tweak; web: GCM only) and `openAny()`
   header dispatcher (Node: GCM and XTS; web: GCM, XTS throws a clear `Inf5Error`).
-- Typed conditional exports for `.` and `./web`, `files` whitelist, `prepare` script, `sideEffects: false`.
+- Typed conditional exports for `.` and `./web`, `files` whitelist (ships README, SECURITY-ENCRYPTION and CHANGELOG), `prepare` script, `sideEffects: false`.
 - Tests: rotation, web/node interop, packaging/exports guard, deterministic envelope fuzzing.
 
 ### Changed / security

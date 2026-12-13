@@ -26,6 +26,16 @@ test("package files whitelist excludes tests, scripts and sources", () => {
   }
 });
 
+test("package ships its docs and every whitelisted doc exists", () => {
+  const files = pkg.files as string[];
+  for (const doc of ["README.md", "SECURITY-ENCRYPTION.md", "CHANGELOG.md"]) {
+    assert.ok(files.includes(doc), `${doc} missing from files whitelist`);
+  }
+  for (const f of files) {
+    if (f.endsWith(".md")) assert.ok(existsSync(join(root, f)), `whitelisted ${f} does not exist`);
+  }
+});
+
 test("self-import resolves both entry points", async () => {
   const name: string = pkg.name;
   const main = await import(name);

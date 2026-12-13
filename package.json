@@ -9,6 +9,7 @@
   "files": [
     "dist/src/",
     "README.md",
+    "CHANGELOG.md",
     "SECURITY-ENCRYPTION.md"
   ],
   "exports": {

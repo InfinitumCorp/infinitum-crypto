@@ -120,3 +120,33 @@ test("data sealed earlier under a lone surrogate still opens and can be moved to
   assert.deepEqual(await W.openGcm(m, "a\uD800", old), pt);
   assert.deepEqual(N.openGcm(m2, "clean", N.rewrap(m, m2, "a\uD800", old, "clean")), pt);
 });
+
+// Untyped (JavaScript) callers: these used to seal, with `info` coerced to empty, "null" or zero bytes.
+const nonStrings: unknown[] = [undefined, null, 42, ["a"], {}, new String("a"), new Uint8Array([97])];
+
+test("node and web refuse to seal under a non-string info", async () => {
+  const m = N.randomMaster();
+  const m2 = N.randomMaster();
+  const pt = new Uint8Array(32);
+  const gcm = N.sealGcm(m, "ok", pt);
+  for (const value of nonStrings) {
+    const bad = value as string;
+    assert.throws(() => N.sealGcm(m, bad, pt), isInf5);
+    assert.throws(() => N.sealXts(m, bad, pt, N.tweakFromSector(1n)), isInf5);
+    assert.throws(() => N.migrateToGcm(m, bad, pt), isInf5);
+    await assert.rejects(W.sealGcm(m, bad, pt), isInf5);
+    if (value === undefined) continue; // as newInfo, undefined means "keep info"
+    assert.throws(() => N.rewrap(m, m2, "ok", gcm, bad), isInf5);
+    await assert.rejects(W.rewrap(m, m2, "ok", gcm, bad), isInf5);
+  }
+});
+
+test("data web sealed earlier under a missing info still opens and can be moved to a real info", async () => {
+  const m = N.randomMaster();
+  const m2 = N.randomMaster();
+  const pt = new Uint8Array(32).fill(5);
+  // An older web build turned an undefined info into empty bytes.
+  const old = await W.sealGcm(m, "", pt);
+  assert.deepEqual(await W.openGcm(m, undefined as unknown as string, old), pt);
+  assert.deepEqual(N.openGcm(m2, "clean", N.rewrap(m, m2, "", old, "clean")), pt);
+});

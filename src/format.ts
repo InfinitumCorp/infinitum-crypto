@@ -49,11 +49,14 @@ export function assertInfo(info: string): void {
 }
 
 /**
- * Check for every `info` that is about to seal data: `assertInfo`, plus no lone UTF-16 surrogates.
- * UTF-8 encoding turns each of those into U+FFFD, so different strings would share one key and AAD.
+ * Check for every `info` that is about to seal data: it must be a string, pass `assertInfo`, and
+ * have no lone UTF-16 surrogates. UTF-8 encoding turns each of those into U+FFFD, so different strings
+ * would share one key and AAD. Non-strings from untyped callers are just as bad: WebCrypto's encoder
+ * reads `undefined` as empty, and `Buffer.from(["a"])` is the same byte as `Buffer.from(["b"])`.
  * Open paths do not apply this, so envelopes sealed earlier stay readable.
  */
 export function assertSealInfo(info: string): void {
+  if (typeof info !== "string") throw new Inf5Error("info must be a string");
   if (/\p{Surrogate}/u.test(info)) throw new Inf5Error("info must not contain lone surrogates");
   assertInfo(info);
 }

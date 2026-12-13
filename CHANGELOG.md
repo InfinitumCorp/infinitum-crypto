@@ -27,6 +27,10 @@ below change APIs, validation and packaging only, never the byte layout.
 - `infoString` and every seal path (TypeScript, Kotlin) reject lone UTF-16 surrogates. UTF-8 encoding
   replaced them (U+FFFD in JavaScript, `?` in Kotlin), so different ids could share one key and AAD and
   platforms disagreed. Open paths are unchanged; `rewrap` of such data needs a clean `newInfo`.
+- Every TypeScript seal path rejects a non-string `info` with `Inf5Error`. Untyped callers could
+  previously seal with it: the web entry read `undefined` as empty (and `null` / numbers as text), and
+  Node turned arrays into bytes such that `["a"]` and `["b"]` shared one key and AAD. Open paths are
+  unchanged; data the web entry sealed with an `undefined` info opens with `""`.
 - `./web` entry is self-contained (re-exports format helpers, no `node:` imports).
 
 ### Fixed

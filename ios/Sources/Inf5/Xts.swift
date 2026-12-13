@@ -31,6 +31,7 @@ public enum Inf5Xts {
         guard master.count == Inf5.masterLen else { throw Inf5Error.badKey }
         let salt = salt ?? Data((0..<Inf5.saltLen).map { _ in UInt8.random(in: 0...255) })
         guard salt.count == Inf5.saltLen else { throw Inf5Error.badKey }
+        guard info.utf8.count <= Inf5.maxInfoBytes else { throw Inf5Error.unsupported }
         let okm = Inf5.hkdf(master, salt: salt, info: info, length: 128)
         let ct = try crypt(key: okm.prefix(64), tweak: tweak, data: plaintext, encrypt: true)
         let body = Inf5.header(2) + salt + tweak + ct

@@ -22,6 +22,9 @@ alg 1 = GCM, alg 2 = XTS+HMAC. See `src/format.ts` and `vectors/inf512-v1.json`.
 - XTS alone gives confidentiality only, with no authentication; the HMAC layer covers each envelope.
   Per-envelope MAC does not stop an attacker replacing a whole envelope with an older valid one (rollback)
   or reordering sectors across envelopes; bind sector/ID into `info` and keep a manifest if that matters.
+- `info` is at most 1024 UTF-8 bytes (Node's HKDF limit); every seal path refuses more. An envelope sealed
+  with a longer `info` by an earlier native or browser build cannot be opened on Node: open it where it was
+  made and re-seal it with a shorter `info`.
 - XTS needs plaintext >= 16 bytes. Equal XTS key halves are rejected.
 - Kotlin implements XTS by composing IEEE 1619 over platform single-block AES (no stock JCE/Tink XTS). It is
   checked against OpenSSL-generated vectors; prefer a platform XTS if one becomes available.

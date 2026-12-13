@@ -22,6 +22,7 @@ object Inf5 {
     const val TWEAK_LEN = 16
     const val MAC_LEN = 64
     const val MASTER_LEN = 64
+    const val MAX_INFO_BYTES = 1024
     private val rng = SecureRandom()
 
     fun header(alg: Int) = MAGIC + byteArrayOf(1, alg.toByte(), 1, 0)
@@ -29,7 +30,9 @@ object Inf5 {
     fun info(product: String, purpose: String, id: String): String {
         require(listOf(product, purpose, id).none { it.isEmpty() }) { "info components must be non-empty" }
         require(listOf(product, purpose, id).none { it.contains('|') }) { "'|' not allowed" }
-        return "$FORMAT_ID|$product|$purpose|$id"
+        return "$FORMAT_ID|$product|$purpose|$id".also {
+            require(it.toByteArray(Charsets.UTF_8).size <= MAX_INFO_BYTES) { "info too long" }
+        }
     }
 
     private fun checkHeader(env: ByteArray, alg: Int) {
@@ -62,12 +65,18 @@ object Inf5 {
     /** Reject wrong-sized salt/nonce before sealing: the envelope could never be opened (parity with the TS package). */
     internal fun checkLen(b: ByteArray, len: Int, name: String) { if (b.size != len) throw Inf5Exception("$name must be $len bytes") }
 
+    /** Refuse to seal what the TS package on Node could never open. */
+    internal fun checkInfo(info: String) {
+        if (info.toByteArray(Charsets.UTF_8).size > MAX_INFO_BYTES) throw Inf5Exception("info must be at most $MAX_INFO_BYTES bytes")
+    }
+
     fun sealGcm(master: ByteArray, info: String, pt: ByteArray,
                 salt: ByteArray = ByteArray(SALT_LEN).also { rng.nextBytes(it) },
                 nonce: ByteArray = ByteArray(NONCE_LEN).also { rng.nextBytes(it) }): ByteArray {
         checkMaster(master)
         checkLen(salt, SALT_LEN, "salt")
         checkLen(nonce, NONCE_LEN, "nonce")
+        checkInfo(info)
         val h = header(ALG_GCM)
         val key = hkdfSha512(master, salt, info, 32)
         val c = Cipher.getInstance("AES/GCM/NoPadding")

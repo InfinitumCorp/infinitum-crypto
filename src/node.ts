@@ -4,6 +4,7 @@ import * as F from "./format.js";
 const u8 = (b: Buffer | Uint8Array) => new Uint8Array(b.buffer, b.byteOffset, b.length);
 
 export function hkdfSha512(ikm: Uint8Array, salt: Uint8Array, info: string, len: number): Uint8Array {
+  F.assertInfo(info);
   return u8(Buffer.from(c.hkdfSync("sha512", ikm, salt, Buffer.from(info, "utf8"), len)));
 }
 export const sha512 = (d: Uint8Array) => u8(c.createHash("sha512").update(d).digest());

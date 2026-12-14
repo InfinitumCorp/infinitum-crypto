@@ -55,7 +55,12 @@ object Xts {
         return out
     }
 
+    /**
+     * 16-byte little-endian tweak from a sector/offset number (IEEE 1619 convention), as in the TS package.
+     * Throws [Inf5Exception] for a negative [sector]: Node rejects it, and it usually means an offset overflowed.
+     */
     fun tweakFromSector(sector: Long): ByteArray {
+        if (sector < 0) throw Inf5Exception("sector must not be negative")
         val t = ByteArray(16); var s = sector
         for (i in 0 until 8) { t[i] = (s and 0xff).toByte(); s = s ushr 8 }
         return t

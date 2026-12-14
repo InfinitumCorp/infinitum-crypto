@@ -18,6 +18,8 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- Kotlin `Xts.tweakFromSector` throws `Inf5Exception` for a negative sector, as the Node entry rejects one.
+  It used to encode `-1` as sector 2^64-1. Existing envelopes still open (they carry their tweak).
 - TypeScript seal paths require a `salt` or `nonce` override to be a `Uint8Array`. Only the element count
   was checked, so on Node a `Uint16Array` of the right length produced an envelope that could not be opened.
 - Web `sealGcm`, `openGcm`, `openAny`, `rewrap` and `hmacSha512` copy their byte inputs at call time. A buffer

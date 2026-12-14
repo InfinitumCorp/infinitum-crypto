@@ -148,6 +148,14 @@ class VectorsTest {
         for (n in listOf(-1, 16321)) assertFailsWith<Inf5Exception> { Inf5.hkdfSha512(ikm, ByteArray(0), "ctx", n) }
     }
 
+    /** Node's tweakFromSector rejects negative sectors; a negative Long is usually an overflowed offset. */
+    @Test fun tweakFromSectorRejectsNegativeSectors() {
+        for (bad in listOf(-1L, Long.MIN_VALUE)) assertFailsWith<Inf5Exception> { Xts.tweakFromSector(bad) }
+        assertContentEquals(ByteArray(16), Xts.tweakFromSector(0L))
+        assertContentEquals(h("0807060504030201" + "00".repeat(8)), Xts.tweakFromSector(0x0102030405060708L))
+        assertContentEquals(h("ffffffffffffff7f" + "00".repeat(8)), Xts.tweakFromSector(Long.MAX_VALUE))
+    }
+
     @Test fun useThenWipeZeroesTheSecretAlsoOnFailure() {
         with(Inf5) {
             val ok = ByteArray(32) { 7 }

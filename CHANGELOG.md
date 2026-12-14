@@ -18,6 +18,14 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- TypeScript `isEnvelope` is false for anything but a `Uint8Array`, so `migrateToGcm` (Node and web) throws
+  `Inf5Error` for an envelope-shaped number array or wider typed array instead of returning it unsealed.
+- Node `hkdfSha512` throws `Inf5Error` for a length outside 0..16320 instead of raw `node:crypto`
+  errors, and returns an empty array for 0, matching Kotlin.
+- Kotlin `Xts.tweakFromSector` throws `Inf5Exception` for a negative sector, as the Node entry rejects one.
+  It used to encode `-1` as sector 2^64-1. Existing envelopes still open (they carry their tweak).
+- TypeScript seal paths require a `salt` or `nonce` override to be a `Uint8Array`. Only the element count
+  was checked, so on Node a `Uint16Array` of the right length produced an envelope that could not be opened.
 - Web `sealGcm`, `openGcm`, `openAny`, `rewrap` and `hmacSha512` copy their byte inputs at call time. A buffer
   reused or wiped while the promise was pending used to change the result; `rewrap` could seal under a
   zeroed new master key.

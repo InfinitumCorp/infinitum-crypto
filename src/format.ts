@@ -34,9 +34,12 @@ export const MAX_INFO_BYTES = 1024;
 export const GCM_MIN_ENVELOPE = HEADER_LEN + SALT_LEN + GCM_NONCE_LEN + GCM_TAG_LEN;
 export const XTS_MIN_ENVELOPE = HEADER_LEN + SALT_LEN + XTS_TWEAK_LEN + XTS_MIN_LEN + MAC_LEN;
 
-/** Reject wrong-sized inputs before sealing: the result could never be opened. */
+/**
+ * Reject a wrong-sized salt or nonce before sealing: the result could never be opened. The type
+ * matters too, because `length` counts elements: a Uint16Array(32) is 64 bytes.
+ */
 export function assertLen(b: Uint8Array, len: number, name: string): void {
-  if (b.length !== len) throw new Inf5Error(`${name} must be ${len} bytes`);
+  if (!isBytes(b) || b.length !== len) throw new Inf5Error(`${name} must be ${len} bytes in a Uint8Array`);
 }
 
 /** toString rather than instanceof: a Uint8Array from another realm (vm, iframe) is still bytes. */
@@ -108,9 +111,11 @@ export class Inf5Error extends Error {
 
 /**
  * True if `data` has a valid INF5 header and at least the minimum length for its alg. A structural
- * check only, used to skip already-migrated data: it does not authenticate anything.
+ * check only, used to skip already-migrated data: it does not authenticate anything. Anything that
+ * is not a Uint8Array is false, so migration passes it to the seal checks instead of returning it.
  */
 export function isEnvelope(data: Uint8Array): boolean {
+  if (!isBytes(data)) return false;
   try {
     const { alg } = parseHeader(data);
     return data.length >= (alg === ALG_GCM ? GCM_MIN_ENVELOPE : XTS_MIN_ENVELOPE);

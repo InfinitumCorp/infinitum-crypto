@@ -17,6 +17,7 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- Node seal, open and `rewrap` zero their HKDF-derived keys after use, including when the operation fails.
 - Node envelopes and plaintext are now returned in their own `ArrayBuffer`. Small results used to sit in
   Node's shared `Buffer` pool, so `result.buffer`, `structuredClone` or `postMessage` could expose data from
   other calls. Intermediate cipher output is also zeroed, including after a failed GCM authentication.

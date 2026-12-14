@@ -38,6 +38,17 @@ function runCipher(x: { update(d: Uint8Array): Buffer; final(): Buffer }, data: 
   }
 }
 
+/**
+ * Run `use` with a fresh HKDF output and zero it afterwards, even if `use` throws.
+ * `use` must not return the key or a view into it. Node's ciphers and HMAC keep their own copies.
+ */
+function withKey<T>(master: Uint8Array, salt: Uint8Array, info: string, len: number,
+  use: (key: Uint8Array) => T): T {
+  const key = hkdfSha512(master, salt, info, len);
+  try { return use(key); }
+  finally { key.fill(0); }
+}
+
 export interface TestOverrides { salt?: Uint8Array; nonce?: Uint8Array; tweak?: Uint8Array }
 
 export function sealGcm(master: Uint8Array, info: string, pt: Uint8Array, o: TestOverrides = {}): Uint8Array {
@@ -49,11 +60,12 @@ export function sealGcm(master: Uint8Array, info: string, pt: Uint8Array, o: Tes
   F.assertLen(nonce, F.GCM_NONCE_LEN, "nonce");
   F.assertSealInfo(info);
   const h = F.header(F.ALG_GCM);
-  const key = hkdfSha512(master, salt, info, 32);
-  const ci = c.createCipheriv("aes-256-gcm", key, nonce);
-  ci.setAAD(cat(h, Buffer.from(info, "utf8")));
-  const ct = runCipher(ci, pt);
-  return cat(h, salt, nonce, ct, ci.getAuthTag());
+  return withKey(master, salt, info, 32, (key) => {
+    const ci = c.createCipheriv("aes-256-gcm", key, nonce);
+    ci.setAAD(cat(h, Buffer.from(info, "utf8")));
+    const ct = runCipher(ci, pt);
+    return cat(h, salt, nonce, ct, ci.getAuthTag());
+  });
 }
 
 export function openGcm(master: Uint8Array, info: string, env: Uint8Array): Uint8Array {
@@ -66,12 +78,13 @@ export function openGcm(master: Uint8Array, info: string, env: Uint8Array): Uint
   const nonce = env.subarray(o, (o += F.GCM_NONCE_LEN));
   const ct = env.subarray(o, env.length - F.GCM_TAG_LEN);
   const tag = env.subarray(env.length - F.GCM_TAG_LEN);
-  const key = hkdfSha512(master, salt, info, 32);
-  const d = c.createDecipheriv("aes-256-gcm", key, nonce);
-  d.setAAD(cat(env.subarray(0, F.HEADER_LEN), Buffer.from(info, "utf8")));
-  d.setAuthTag(tag);
-  try { return runCipher(d, ct); }
-  catch { throw new F.Inf5Error("authentication failed"); }
+  return withKey(master, salt, info, 32, (key) => {
+    const d = c.createDecipheriv("aes-256-gcm", key, nonce);
+    d.setAAD(cat(env.subarray(0, F.HEADER_LEN), Buffer.from(info, "utf8")));
+    d.setAuthTag(tag);
+    try { return runCipher(d, ct); }
+    catch { throw new F.Inf5Error("authentication failed"); }
+  });
 }
 
 export function assertXtsHalvesDiffer(k: Uint8Array) {
@@ -108,10 +121,11 @@ export function sealXts(master: Uint8Array, info: string, pt: Uint8Array, tweak:
   F.assertLen(salt, F.SALT_LEN, "salt");
   F.assertSealInfo(info);
   const h = F.header(F.ALG_XTS);
-  const okm = hkdfSha512(master, salt, info, 128);
-  const ct = xtsRaw(okm.subarray(0, 64), tweak, pt, true);
-  const body = cat(h, salt, tweak, ct);
-  return cat(body, hmacSha512(okm.subarray(64), cat(body, Buffer.from(info, "utf8"))));
+  return withKey(master, salt, info, 128, (okm) => {
+    const ct = xtsRaw(okm.subarray(0, 64), tweak, pt, true);
+    const body = cat(h, salt, tweak, ct);
+    return cat(body, hmacSha512(okm.subarray(64), cat(body, Buffer.from(info, "utf8"))));
+  });
 }
 
 export function openXts(master: Uint8Array, info: string, env: Uint8Array): Uint8Array {
@@ -120,12 +134,13 @@ export function openXts(master: Uint8Array, info: string, env: Uint8Array): Uint
   if (env[5] !== F.ALG_XTS) throw new F.Inf5Error("not an XTS envelope");
   if (env.length < F.XTS_MIN_ENVELOPE) throw new F.Inf5Error("short envelope");
   const salt = env.subarray(F.HEADER_LEN, F.HEADER_LEN + F.SALT_LEN);
-  const okm = hkdfSha512(master, salt, info, 128);
-  const body = env.subarray(0, env.length - F.MAC_LEN);
-  const want = hmacSha512(okm.subarray(64), cat(body, Buffer.from(info, "utf8")));
-  if (!ctEqual(want, env.subarray(env.length - F.MAC_LEN))) throw new F.Inf5Error("authentication failed");
-  const t0 = F.HEADER_LEN + F.SALT_LEN;
-  return xtsRaw(okm.subarray(0, 64), body.subarray(t0, t0 + 16), body.subarray(t0 + 16), false);
+  return withKey(master, salt, info, 128, (okm) => {
+    const body = env.subarray(0, env.length - F.MAC_LEN);
+    const want = hmacSha512(okm.subarray(64), cat(body, Buffer.from(info, "utf8")));
+    if (!ctEqual(want, env.subarray(env.length - F.MAC_LEN))) throw new F.Inf5Error("authentication failed");
+    const t0 = F.HEADER_LEN + F.SALT_LEN;
+    return xtsRaw(okm.subarray(0, 64), body.subarray(t0, t0 + 16), body.subarray(t0 + 16), false);
+  });
 }
 
 /** Minimum Argon2id cost accepted without `unsafeLowCost` (OWASP floor: 19 MiB, 2 passes). */

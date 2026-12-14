@@ -18,6 +18,8 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- TypeScript seal paths require a `salt` or `nonce` override to be a `Uint8Array`. Only the element count
+  was checked, so on Node a `Uint16Array` of the right length produced an envelope that could not be opened.
 - Web `sealGcm`, `openGcm`, `openAny`, `rewrap` and `hmacSha512` copy their byte inputs at call time. A buffer
   reused or wiped while the promise was pending used to change the result; `rewrap` could seal under a
   zeroed new master key.

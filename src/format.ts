@@ -34,9 +34,12 @@ export const MAX_INFO_BYTES = 1024;
 export const GCM_MIN_ENVELOPE = HEADER_LEN + SALT_LEN + GCM_NONCE_LEN + GCM_TAG_LEN;
 export const XTS_MIN_ENVELOPE = HEADER_LEN + SALT_LEN + XTS_TWEAK_LEN + XTS_MIN_LEN + MAC_LEN;
 
-/** Reject wrong-sized inputs before sealing: the result could never be opened. */
+/**
+ * Reject a wrong-sized salt or nonce before sealing: the result could never be opened. The type
+ * matters too, because `length` counts elements: a Uint16Array(32) is 64 bytes.
+ */
 export function assertLen(b: Uint8Array, len: number, name: string): void {
-  if (b.length !== len) throw new Inf5Error(`${name} must be ${len} bytes`);
+  if (!isBytes(b) || b.length !== len) throw new Inf5Error(`${name} must be ${len} bytes in a Uint8Array`);
 }
 
 /** toString rather than instanceof: a Uint8Array from another realm (vm, iframe) is still bytes. */

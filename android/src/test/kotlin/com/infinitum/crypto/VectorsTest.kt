@@ -2,6 +2,7 @@ package com.infinitum.crypto
 
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import kotlin.test.*
 
 class VectorsTest {
@@ -134,6 +135,17 @@ class VectorsTest {
             assertFailsWith<IllegalArgumentException> { Inf5.info("p", "q", bad) }
         }
         Inf5.sealGcm(m, Inf5.info("p", "q", "\uD83D\uDE00"), pt)
+    }
+
+    /** Expected values come from Node's crypto.hkdfSync. */
+    @Test fun hkdfMatchesNodeAtTheEdges() {
+        val ikm = ByteArray(64) { 7 }
+        assertEquals("a039f19c53bf3f85a59f93d171d64a8158b440373f029ec0a76b12fdcd8b933e" +
+            "949982f20282a42fad78fad13db239761cb72baacea919db15adff385b5f20f0",
+            x(Inf5.hkdfSha512(ikm, ByteArray(0), "ctx", 64)))
+        assertEquals("ec3e246d996ca8f7785423a09d13c4fb71f9c228af2bdeedd14d232f36e06d6b",
+            x(MessageDigest.getInstance("SHA-256").digest(Inf5.hkdfSha512(ikm, ByteArray(0), "ctx", 16320))))
+        for (n in listOf(-1, 16321)) assertFailsWith<Inf5Exception> { Inf5.hkdfSha512(ikm, ByteArray(0), "ctx", n) }
     }
 
     @Test fun rejectsBadSaltAndNonceLengths() {

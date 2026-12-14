@@ -54,9 +54,14 @@ object Inf5 {
 
     fun sha512(d: ByteArray): ByteArray = MessageDigest.getInstance("SHA-512").digest(d)
 
-    /** HKDF-SHA-512 (RFC 5869) built on the platform HMAC. */
+    /**
+     * HKDF-SHA-512 (RFC 5869) built on the platform HMAC. An empty [salt] is allowed, as in the TS package.
+     * Throws [Inf5Exception] unless [len] is in 0..16320 (255 blocks), past which the block counter would wrap.
+     */
     fun hkdfSha512(ikm: ByteArray, salt: ByteArray, info: String, len: Int): ByteArray {
-        val prk = hmacSha512(salt, ikm)
+        if (len < 0 || len > 255 * 64) throw Inf5Exception("HKDF length must be 0..16320")
+        // SecretKeySpec refuses an empty key; HMAC zero-pads keys, so RFC 5869's HashLen zeros are identical.
+        val prk = hmacSha512(if (salt.isEmpty()) ByteArray(64) else salt, ikm)
         val out = java.io.ByteArrayOutputStream()
         var t = ByteArray(0)
         var i = 1

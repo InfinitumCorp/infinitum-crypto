@@ -17,6 +17,8 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- Kotlin `Inf5.hkdfSha512` accepts an empty salt like the Node entry (it used to crash) and throws
+  `Inf5Exception` for lengths outside 0..16320 (longer output silently wrapped the block counter).
 - `argon2idMaster` checks the `info` length before running Argon2, throws `Inf5Error` (not a raw
   `RangeError`) for `memory` or `passes` >= 2^32, and zeroes the intermediate Argon2 tag.
 - Seal rejects salt != 32 bytes and GCM nonce != 12 bytes in TypeScript, Kotlin and Swift.

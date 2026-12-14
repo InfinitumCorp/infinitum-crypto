@@ -18,6 +18,8 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- `argon2idMaster` and `argon2idMasterAsync` accept a `Uint8Array` password and salt from another realm
+  (`vm`, iframe, jsdom-based test runners), as the seal paths do. They used to throw `Inf5Error`.
 - TypeScript `isEnvelope` is false for anything but a `Uint8Array`, so `migrateToGcm` (Node and web) throws
   `Inf5Error` for an envelope-shaped number array or wider typed array instead of returning it unsealed.
 - Node `hkdfSha512` throws `Inf5Error` for a length outside 0..16320 instead of raw `node:crypto`

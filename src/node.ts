@@ -3,8 +3,11 @@ import * as F from "./format.js";
 
 const u8 = (b: Buffer | Uint8Array) => new Uint8Array(b.buffer, b.byteOffset, b.length);
 
+/** HKDF-SHA-512 (RFC 5869). Throws Inf5Error unless `len` is an integer in 0..16320 (255 blocks). */
 export function hkdfSha512(ikm: Uint8Array, salt: Uint8Array, info: string, len: number): Uint8Array {
   F.assertInfo(info);
+  if (!Number.isInteger(len) || len < 0 || len > 255 * 64) throw new F.Inf5Error("HKDF length must be 0..16320");
+  if (len === 0) return new Uint8Array(0); // hkdfSync refuses it; the Kotlin entry returns nothing too
   return u8(Buffer.from(c.hkdfSync("sha512", ikm, salt, Buffer.from(info, "utf8"), len)));
 }
 export const sha512 = (d: Uint8Array) => u8(c.createHash("sha512").update(d).digest());

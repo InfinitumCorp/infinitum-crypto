@@ -18,6 +18,8 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- Node `hkdfSha512` throws `Inf5Error` for a length outside 0..16320 instead of raw `node:crypto`
+  errors, and returns an empty array for 0, matching Kotlin.
 - Kotlin `Xts.tweakFromSector` throws `Inf5Exception` for a negative sector, as the Node entry rejects one.
   It used to encode `-1` as sector 2^64-1. Existing envelopes still open (they carry their tweak).
 - TypeScript seal paths require a `salt` or `nonce` override to be a `Uint8Array`. Only the element count

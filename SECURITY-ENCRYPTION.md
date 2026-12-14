@@ -41,6 +41,8 @@ alg 1 = GCM, alg 2 = XTS+HMAC. See `src/format.ts` and `vectors/inf512-v1.json`.
 - Node results own their `ArrayBuffer` (nothing else is reachable through `result.buffer`). Wiping the
   returned plaintext and keys when done is still the caller's job; JavaScript cannot guarantee that no other
   copy remains in memory.
+- The async web functions copy their byte inputs at call time, so buffers may be reused right away. Their
+  internal plaintext and new-master copies are zeroed afterwards.
 - `migrateToGcm` treats data with a valid INF5 header as already migrated; plaintext that happens to begin
   with a valid 8-byte INF5 header and is at least the minimum envelope size would be skipped, so call it only on data you know is legacy.
 - Random 96-bit GCM nonces are safe for ~2^32 messages per subkey; a fresh salt per envelope gives each its own subkey.

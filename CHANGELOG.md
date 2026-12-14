@@ -17,6 +17,9 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- Web `sealGcm`, `openGcm`, `openAny`, `rewrap` and `hmacSha512` copy their byte inputs at call time. A buffer
+  reused or wiped while the promise was pending used to change the result; `rewrap` could seal under a
+  zeroed new master key.
 - Node seal, open and `rewrap` zero their HKDF-derived keys after use, including when the operation fails.
 - Kotlin seal and open (and so `rewrap`) do the same, and `hkdfSha512` wipes its intermediate blocks.
 - Node envelopes and plaintext are now returned in their own `ArrayBuffer`. Small results used to sit in

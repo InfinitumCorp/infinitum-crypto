@@ -17,7 +17,26 @@ export function ctEqual(a: Uint8Array, b: Uint8Array): boolean {
 function checkMaster(m: Uint8Array) {
   if (m.length !== F.MASTER_LEN) throw new F.Inf5Error("master key must be 64 bytes");
 }
-const cat = (...p: Uint8Array[]) => u8(Buffer.concat(p));
+/**
+ * Concatenate into a buffer the result owns. Not Buffer.concat: it places small results in Node's
+ * shared pool, so `result.buffer` (and structuredClone/postMessage) would expose other calls' data.
+ */
+const cat = (...p: Uint8Array[]) => {
+  const o = new Uint8Array(p.reduce((n, x) => n + x.byteLength, 0));
+  let i = 0; for (const x of p) { o.set(x, i); i += x.byteLength; }
+  return o;
+};
+/** Run a cipher over `data` and wipe its intermediate chunks (plaintext when decrypting), even on failure. */
+function runCipher(x: { update(d: Uint8Array): Buffer; final(): Buffer }, data: Uint8Array): Uint8Array {
+  const head = x.update(data);
+  try {
+    const tail = x.final();
+    try { return cat(head, tail); }
+    finally { tail.fill(0); }
+  } finally {
+    head.fill(0);
+  }
+}
 
 export interface TestOverrides { salt?: Uint8Array; nonce?: Uint8Array; tweak?: Uint8Array }
 
@@ -33,7 +52,7 @@ export function sealGcm(master: Uint8Array, info: string, pt: Uint8Array, o: Tes
   const key = hkdfSha512(master, salt, info, 32);
   const ci = c.createCipheriv("aes-256-gcm", key, nonce);
   ci.setAAD(cat(h, Buffer.from(info, "utf8")));
-  const ct = Buffer.concat([ci.update(pt), ci.final()]);
+  const ct = runCipher(ci, pt);
   return cat(h, salt, nonce, ct, ci.getAuthTag());
 }
 
@@ -51,7 +70,7 @@ export function openGcm(master: Uint8Array, info: string, env: Uint8Array): Uint
   const d = c.createDecipheriv("aes-256-gcm", key, nonce);
   d.setAAD(cat(env.subarray(0, F.HEADER_LEN), Buffer.from(info, "utf8")));
   d.setAuthTag(tag);
-  try { return u8(Buffer.concat([d.update(ct), d.final()])); }
+  try { return runCipher(d, ct); }
   catch { throw new F.Inf5Error("authentication failed"); }
 }
 
@@ -79,7 +98,7 @@ export function xtsRaw(key: Uint8Array, tweak: Uint8Array, data: Uint8Array, enc
   if (data.length < F.XTS_MIN_LEN) throw new F.Inf5Error("XTS needs >= 16 bytes");
   if (data.length > F.XTS_MAX_LEN) throw new F.Inf5Error(`XTS takes at most ${F.XTS_MAX_LEN} bytes`);
   const x = enc ? c.createCipheriv("aes-256-xts", key, tweak) : c.createDecipheriv("aes-256-xts", key, tweak);
-  return u8(Buffer.concat([x.update(data), x.final()]));
+  return runCipher(x, data);
 }
 
 export function sealXts(master: Uint8Array, info: string, pt: Uint8Array, tweak: Uint8Array, o: TestOverrides = {}): Uint8Array {

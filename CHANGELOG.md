@@ -17,6 +17,9 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- Node envelopes and plaintext are now returned in their own `ArrayBuffer`. Small results used to sit in
+  Node's shared `Buffer` pool, so `result.buffer`, `structuredClone` or `postMessage` could expose data from
+  other calls. Intermediate cipher output is also zeroed, including after a failed GCM authentication.
 - Kotlin `Inf5.hkdfSha512` accepts an empty salt like the Node entry (it used to crash) and throws
   `Inf5Exception` for lengths outside 0..16320 (longer output silently wrapped the block counter).
 - `argon2idMaster` checks the `info` length before running Argon2, throws `Inf5Error` (not a raw

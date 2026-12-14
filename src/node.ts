@@ -110,6 +110,8 @@ export function tweakFromSector(sector: bigint): Uint8Array {
 
 export function xtsRaw(key: Uint8Array, tweak: Uint8Array, data: Uint8Array, enc: boolean): Uint8Array {
   assertXtsHalvesDiffer(key);
+  // Node would UTF-8 encode a string, and a wider typed array's `length` is not in bytes.
+  if (!F.isBytes(data)) throw new F.Inf5Error("data must be a Uint8Array");
   if (!F.isBytes(tweak) || tweak.length !== 16) throw new F.Inf5Error("tweak must be 16 bytes");
   if (data.length < F.XTS_MIN_LEN) throw new F.Inf5Error("XTS needs >= 16 bytes");
   if (data.length > F.XTS_MAX_LEN) throw new F.Inf5Error(`XTS takes at most ${F.XTS_MAX_LEN} bytes`);

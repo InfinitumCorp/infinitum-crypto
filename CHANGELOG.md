@@ -18,6 +18,9 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- TypeScript open paths and `rewrap` throw `Inf5Error` for an envelope that is not a `Uint8Array` (they used
+  to throw raw `TypeError`s for a missing one, and web `openGcm` accepted a number array). `xtsRaw` requires
+  `Uint8Array` data too; it used to encrypt the UTF-8 bytes of a string.
 - `argon2idMaster` and `argon2idMasterAsync` accept a `Uint8Array` password and salt from another realm
   (`vm`, iframe, jsdom-based test runners), as the seal paths do. They used to throw `Inf5Error`.
 - TypeScript `isEnvelope` is false for anything but a `Uint8Array`, so `migrateToGcm` (Node and web) throws

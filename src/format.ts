@@ -122,7 +122,9 @@ export function isEnvelope(data: Uint8Array): boolean {
   } catch { return false; } // legacy/plaintext
 }
 
+/** Every open path starts here, so anything that is not a Uint8Array is refused as an Inf5Error. */
 export function parseHeader(b: Uint8Array): { alg: number } {
+  if (!isBytes(b)) throw new Inf5Error("envelope must be a Uint8Array");
   if (b.length < HEADER_LEN) throw new Inf5Error("short envelope");
   for (let i = 0; i < 4; i++) if (b[i] !== MAGIC[i]) throw new Inf5Error("bad magic");
   if (b[4] !== VERSION) throw new Inf5Error("unsupported version");

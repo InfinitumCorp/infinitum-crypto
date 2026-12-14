@@ -12,10 +12,13 @@ below change APIs, validation and packaging only, never the byte layout.
 - Tests: rotation, web/node interop, packaging/exports guard, deterministic envelope fuzzing.
 - Kotlin `Inf5.openAny` and `Inf5.rewrap` (GCM and XTS), with the same behaviour as the Node entry.
 - Kotlin `Inf5.migrateToGcm`, matching the Node entry.
+- `argon2idMasterAsync`: `argon2idMaster` without blocking the event loop (Node entry).
 - README usage for `openAny`, `rewrap` (Node and web) and `argon2idMaster` params; a test type-checks
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- `argon2idMaster` checks the `info` length before running Argon2, throws `Inf5Error` (not a raw
+  `RangeError`) for `memory` or `passes` >= 2^32, and zeroes the intermediate Argon2 tag.
 - Seal rejects salt != 32 bytes and GCM nonce != 12 bytes in TypeScript, Kotlin and Swift.
 - `migrateToGcm` rejects truncated headers with `Inf5Error`.
 - `tweakFromSector` throws `Inf5Error` (not a raw `RangeError`/`TypeError`) for anything but a `bigint`

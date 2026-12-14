@@ -122,17 +122,13 @@ export interface Argon2Params {
 
 const isPosInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
-/**
- * Argon2id (RFC 9106) -> 64-byte master via HKDF-SHA-512. Defaults: m=64MiB,t=3,p=1.
- * Rejects (Inf5Error) a non-string info, non-integer params, parallelism outside 1..255, memory < 8*parallelism,
- * and, unless `unsafeLowCost` is set, memory < 19 MiB or passes < 2.
- */
-export function argon2idMaster(password: Uint8Array, salt: Uint8Array, info: string,
-  p: Argon2Params = {}): Uint8Array {
+/** Validate the inputs and build the node:crypto Argon2 parameters (shared by both derivations). */
+function argon2Args(password: Uint8Array, salt: Uint8Array, info: string, p: Argon2Params) {
   if (!(password instanceof Uint8Array)) throw new F.Inf5Error("password must be bytes");
   if (!(salt instanceof Uint8Array) || salt.length < 16) throw new F.Inf5Error("salt must be >= 16 bytes");
   // Type only: this also re-derives masters for existing data, so the other seal checks stay on seal.
   if (typeof info !== "string") throw new F.Inf5Error("info must be a string");
+  F.assertInfo(info); // before the expensive step, not after it
   // `=== undefined` (not `??`) so an explicit null is rejected instead of silently defaulted.
   const memory = p.memory === undefined ? 65536 : p.memory;
   const passes = p.passes === undefined ? 3 : p.passes;
@@ -140,13 +136,49 @@ export function argon2idMaster(password: Uint8Array, salt: Uint8Array, info: str
   if (!isPosInt(memory) || !isPosInt(passes) || !isPosInt(parallelism))
     throw new F.Inf5Error("argon2 memory/passes/parallelism must be positive integers");
   if (parallelism > ARGON2_MAX_PARALLELISM) throw new F.Inf5Error("argon2 parallelism must be <= 255");
+  if (memory > 0xffffffff || passes > 0xffffffff) throw new F.Inf5Error("argon2 memory/passes must be < 2^32");
   if (memory < 8 * parallelism) throw new F.Inf5Error("argon2 memory must be >= 8 KiB per lane");
   if (!p.unsafeLowCost && (memory < ARGON2_MIN_MEMORY_KIB || passes < ARGON2_MIN_PASSES))
     throw new F.Inf5Error(`argon2 cost below floor (memory >= ${ARGON2_MIN_MEMORY_KIB} KiB, passes >= ${ARGON2_MIN_PASSES})`);
-  const tag = c.argon2Sync("argon2id", {
-    message: password, nonce: salt, parallelism, tagLength: 64, memory, passes,
-  });
-  return hkdfSha512(u8(tag), salt, info, F.MASTER_LEN);
+  return { message: password, nonce: salt, parallelism, tagLength: 64, memory, passes };
+}
+
+/** HKDF the Argon2 tag into the master, then zero the tag. */
+function argon2Finish(tag: Buffer, salt: Uint8Array, info: string): Uint8Array {
+  try { return hkdfSha512(u8(tag), salt, info, F.MASTER_LEN); }
+  finally { tag.fill(0); }
+}
+
+/**
+ * Argon2id (RFC 9106) -> 64-byte master via HKDF-SHA-512. Defaults: m=64MiB,t=3,p=1.
+ * Rejects (Inf5Error) a non-string or over-long info, non-integer params, memory/passes >= 2^32,
+ * parallelism outside 1..255, memory < 8*parallelism,
+ * and, unless `unsafeLowCost` is set, memory < 19 MiB or passes < 2.
+ * Blocks the thread while it runs; servers should use `argon2idMasterAsync`.
+ */
+export function argon2idMaster(password: Uint8Array, salt: Uint8Array, info: string,
+  p: Argon2Params = {}): Uint8Array {
+  return argon2Finish(c.argon2Sync("argon2id", argon2Args(password, salt, info, p)), salt, info);
+}
+
+/**
+ * Same inputs, checks and result as `argon2idMaster`, but Argon2 runs off the event loop.
+ * Invalid input rejects the promise with Inf5Error. `password` and `salt` are copied before this
+ * returns, so the caller may wipe or reuse its buffers immediately.
+ */
+export async function argon2idMasterAsync(password: Uint8Array, salt: Uint8Array, info: string,
+  p: Argon2Params = {}): Promise<Uint8Array> {
+  const args = argon2Args(password, salt, info, p);
+  // A salt changed while Argon2 runs would otherwise reach HKDF and yield a wrong master.
+  args.message = new Uint8Array(password);
+  args.nonce = new Uint8Array(salt);
+  try {
+    const tag = await new Promise<Buffer>((resolve, reject) =>
+      c.argon2("argon2id", args, (err, key) => (err ? reject(err) : resolve(key))));
+    return argon2Finish(tag, args.nonce, info);
+  } finally {
+    args.message.fill(0);
+  }
 }
 
 /**

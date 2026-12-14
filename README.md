@@ -78,7 +78,7 @@ the params next to the data: you need the same values to derive the same key aga
 | `passes` | 3 | at least 2 |
 | `parallelism` | 1 | 1 to 255 |
 
-Values must be positive integers, the salt at least 16 bytes and `info` a string. `unsafeLowCost: true` skips
+Values must be positive integers below 2^32, the salt at least 16 bytes and `info` a string. `unsafeLowCost: true` skips
 the 19456 KiB / 2 passes floor; it exists for known-answer tests, never for real passwords.
 
 ```ts
@@ -90,4 +90,20 @@ const params = { memory: 65536, passes: 3, parallelism: 1 };
 const info = infoString("myapp", "vault", "user-1");
 const master = argon2idMaster(new TextEncoder().encode("correct horse battery"), salt, info, params);
 sealGcm(master, info, new TextEncoder().encode("secret note"));
+```
+
+`argon2idMaster` blocks the thread while it runs. On a server use `argon2idMasterAsync`: same
+arguments, checks and result, but Argon2 runs off the event loop. It copies `password` and `salt`
+before returning, so you may wipe yours right away. Each running call holds `memory` KiB, so limit
+how many logins derive at once.
+
+```ts
+import { argon2idMasterAsync, infoString } from "@infinitumcorp/crypto";
+import { randomBytes } from "node:crypto";
+
+const password = new TextEncoder().encode("correct horse battery");
+const salt = randomBytes(16);
+const pending = argon2idMasterAsync(password, salt, infoString("myapp", "vault", "user-1"));
+password.fill(0);
+await pending; // the 64-byte master
 ```

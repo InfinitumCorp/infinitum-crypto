@@ -2,6 +2,7 @@ package com.infinitum.crypto
 
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import kotlin.test.*
 
 class VectorsTest {
@@ -44,6 +45,74 @@ class VectorsTest {
         assertFailsWith<Inf5Exception> { Xts.crypt(h(v.getJSONObject("negative").getString("xtsEqualHalvesKey")), ByteArray(16), ByteArray(32), true) }
     }
 
+    @Test fun openAnyAndRewrapVectorEnvelopes() {
+        val next = ByteArray(Inf5.MASTER_LEN) { (it + 7).toByte() }
+        for (name in listOf("gcm", "xtsEnvelope")) {
+            val a = v.getJSONArray(name)
+            for (i in 0 until a.length()) { val k = a.getJSONObject(i)
+                val m = h(k.getString("master")); val info = k.getString("info"); val pt = h(k.getString("plaintext"))
+                val env = h(k.getString("envelope"))
+                assertContentEquals(pt, Inf5.openAny(m, info, env))
+                val out = Inf5.rewrap(m, next, info, env)
+                assertEquals(env[5], out[5])
+                assertEquals(env.size, out.size)
+                assertFalse(env.copyOfRange(8, 40).contentEquals(out.copyOfRange(8, 40)), "salt must be fresh")
+                if (name == "xtsEnvelope") assertContentEquals(env.copyOfRange(40, 56), out.copyOfRange(40, 56))
+                assertContentEquals(pt, Inf5.openAny(next, info, out))
+                assertFailsWith<Inf5Exception> { Inf5.openAny(m, info, out) }
+                val moved = Inf5.rewrap(m, m, info, env, "moved")
+                assertContentEquals(pt, Inf5.openAny(m, "moved", moved))
+            }
+        }
+    }
+
+    @Test fun rewrapRejectsBadInput() {
+        val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }; val next = ByteArray(Inf5.MASTER_LEN) { (it + 7).toByte() }
+        val env = Inf5.sealGcm(m, "i", ByteArray(32))
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(m, m.copyOf(), "i", env) }
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(next, m, "i", env) }
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(m, ByteArray(32), "i", env) }
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(ByteArray(32), next, "i", env) }
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(m, next, "i", env, "a\uD800") }
+        val tampered = env.copyOf(); tampered[env.size - 1] = (tampered[env.size - 1].toInt() xor 1).toByte()
+        assertFailsWith<Inf5Exception> { Inf5.rewrap(m, next, "i", tampered) }
+        val unknownAlg = env.copyOf(); unknownAlg[5] = 3
+        assertFailsWith<Inf5Exception> { Inf5.openAny(m, "i", unknownAlg) }
+        for (short in listOf(ByteArray(0), env.copyOf(7), env.copyOf(8))) {
+            assertFailsWith<Inf5Exception> { Inf5.openAny(m, "i", short) }
+        }
+    }
+
+    @Test fun migrateToGcmKeepsEnvelopesAndSealsLegacyData() {
+        val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }
+        for (name in listOf("gcm", "xtsEnvelope")) {
+            val a = v.getJSONArray(name)
+            for (i in 0 until a.length()) {
+                val env = h(a.getJSONObject(i).getString("envelope"))
+                assertContentEquals(env, Inf5.migrateToGcm(m, "i", env))
+            }
+        }
+        // Plaintext, a bare magic, a truncated header and an unknown alg are all legacy data.
+        val gcm = Inf5.sealGcm(m, "i", ByteArray(0)) // exactly the minimum GCM envelope
+        val unknownAlg = gcm.copyOf().also { it[5] = 3 }
+        for (legacy in listOf(ByteArray(0), "hello".toByteArray(), gcm.copyOf(4), gcm.copyOf(8), gcm.copyOf(gcm.size - 1), unknownAlg)) {
+            val out = Inf5.migrateToGcm(m, "i", legacy)
+            assertContentEquals(legacy, Inf5.openGcm(m, "i", out))
+            assertContentEquals(out, Inf5.migrateToGcm(m, "i", out))
+        }
+        // The XTS minimum is longer than the GCM one.
+        val xts = Xts.seal(m, "i", ByteArray(16), ByteArray(16))
+        assertContentEquals(xts, Inf5.migrateToGcm(m, "i", xts))
+        val cut = xts.copyOf(xts.size - 1)
+        assertContentEquals(cut, Inf5.openGcm(m, "i", Inf5.migrateToGcm(m, "i", cut)))
+    }
+
+    @Test fun migrateToGcmRejectsBadSealInput() {
+        val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }
+        assertFailsWith<Inf5Exception> { Inf5.migrateToGcm(ByteArray(32), "i", ByteArray(8)) }
+        assertFailsWith<Inf5Exception> { Inf5.migrateToGcm(m, "a\uD800", ByteArray(8)) }
+    }
+
     @Test fun rejectsOverSizeXtsPlaintextOnSeal() {
         val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }
         assertFailsWith<Inf5Exception> { Xts.seal(m, "i", ByteArray(Xts.MAX_DATA_LEN + 1), ByteArray(16)) }
@@ -66,6 +135,35 @@ class VectorsTest {
             assertFailsWith<IllegalArgumentException> { Inf5.info("p", "q", bad) }
         }
         Inf5.sealGcm(m, Inf5.info("p", "q", "\uD83D\uDE00"), pt)
+    }
+
+    /** Expected values come from Node's crypto.hkdfSync. */
+    @Test fun hkdfMatchesNodeAtTheEdges() {
+        val ikm = ByteArray(64) { 7 }
+        assertEquals("a039f19c53bf3f85a59f93d171d64a8158b440373f029ec0a76b12fdcd8b933e" +
+            "949982f20282a42fad78fad13db239761cb72baacea919db15adff385b5f20f0",
+            x(Inf5.hkdfSha512(ikm, ByteArray(0), "ctx", 64)))
+        assertEquals("ec3e246d996ca8f7785423a09d13c4fb71f9c228af2bdeedd14d232f36e06d6b",
+            x(MessageDigest.getInstance("SHA-256").digest(Inf5.hkdfSha512(ikm, ByteArray(0), "ctx", 16320))))
+        for (n in listOf(-1, 16321)) assertFailsWith<Inf5Exception> { Inf5.hkdfSha512(ikm, ByteArray(0), "ctx", n) }
+    }
+
+    @Test fun useThenWipeZeroesTheSecretAlsoOnFailure() {
+        with(Inf5) {
+            val ok = ByteArray(32) { 7 }
+            assertEquals(224, ok.useThenWipe { k -> k.sumOf { it.toInt() } })
+            assertContentEquals(ByteArray(32), ok)
+            val failed = ByteArray(32) { 7 }
+            assertFailsWith<Inf5Exception> { failed.useThenWipe<Unit> { throw Inf5Exception("boom") } }
+            assertContentEquals(ByteArray(32), failed)
+        }
+    }
+
+    @Test fun xtsCryptLeavesTheCallersKeyIntact() {
+        val key = ByteArray(64) { it.toByte() }; val tweak = ByteArray(16); val pt = ByteArray(33) { 5 }
+        val ct = Xts.crypt(key, tweak, pt, true)
+        assertContentEquals(ByteArray(64) { it.toByte() }, key)
+        assertContentEquals(pt, Xts.crypt(key, tweak, ct, false))
     }
 
     @Test fun rejectsBadSaltAndNonceLengths() {

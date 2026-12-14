@@ -106,6 +106,17 @@ export class Inf5Error extends Error {
   override name = "Inf5Error";
 }
 
+/**
+ * True if `data` has a valid INF5 header and at least the minimum length for its alg. A structural
+ * check only, used to skip already-migrated data: it does not authenticate anything.
+ */
+export function isEnvelope(data: Uint8Array): boolean {
+  try {
+    const { alg } = parseHeader(data);
+    return data.length >= (alg === ALG_GCM ? GCM_MIN_ENVELOPE : XTS_MIN_ENVELOPE);
+  } catch { return false; } // legacy/plaintext
+}
+
 export function parseHeader(b: Uint8Array): { alg: number } {
   if (b.length < HEADER_LEN) throw new Inf5Error("short envelope");
   for (let i = 0; i < 4; i++) if (b[i] !== MAGIC[i]) throw new Inf5Error("bad magic");

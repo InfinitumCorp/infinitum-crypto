@@ -10,12 +10,30 @@ below change APIs, validation and packaging only, never the byte layout.
   header dispatcher (Node: GCM and XTS; web: GCM, XTS throws a clear `Inf5Error`).
 - Typed conditional exports for `.` and `./web`, `files` whitelist (ships README, SECURITY-ENCRYPTION and CHANGELOG), `prepare` script, `sideEffects: false`.
 - Tests: rotation, web/node interop, packaging/exports guard, deterministic envelope fuzzing.
+- Kotlin `Inf5.openAny` and `Inf5.rewrap` (GCM and XTS), with the same behaviour as the Node entry.
+- Kotlin `Inf5.migrateToGcm`, matching the Node entry.
+- Web `migrateToGcm`, matching the Node entry, and `isEnvelope` (structural header and length check).
+- `argon2idMasterAsync`: `argon2idMaster` without blocking the event loop (Node entry).
 - README usage for `openAny`, `rewrap` (Node and web) and `argon2idMaster` params; a test type-checks
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- Web `sealGcm`, `openGcm`, `openAny`, `rewrap` and `hmacSha512` copy their byte inputs at call time. A buffer
+  reused or wiped while the promise was pending used to change the result; `rewrap` could seal under a
+  zeroed new master key.
+- Node seal, open and `rewrap` zero their HKDF-derived keys after use, including when the operation fails.
+- Kotlin seal and open (and so `rewrap`) do the same, and `hkdfSha512` wipes its intermediate blocks.
+- Node envelopes and plaintext are now returned in their own `ArrayBuffer`. Small results used to sit in
+  Node's shared `Buffer` pool, so `result.buffer`, `structuredClone` or `postMessage` could expose data from
+  other calls. Intermediate cipher output is also zeroed, including after a failed GCM authentication.
+- Kotlin `Inf5.hkdfSha512` accepts an empty salt like the Node entry (it used to crash) and throws
+  `Inf5Exception` for lengths outside 0..16320 (longer output silently wrapped the block counter).
+- `argon2idMaster` checks the `info` length before running Argon2, throws `Inf5Error` (not a raw
+  `RangeError`) for `memory` or `passes` >= 2^32, and zeroes the intermediate Argon2 tag.
 - Seal rejects salt != 32 bytes and GCM nonce != 12 bytes in TypeScript, Kotlin and Swift.
 - `migrateToGcm` rejects truncated headers with `Inf5Error`.
+- `tweakFromSector` throws `Inf5Error` (not a raw `RangeError`/`TypeError`) for anything but a `bigint`
+  in 0 .. 2^128-1. Tweak bytes for valid sectors are unchanged.
 - TypeScript seal paths (and `migrateToGcm`) require a `Uint8Array` plaintext and XTS a
   `Uint8Array` tweak, throwing `Inf5Error`. Untyped callers that passed a string (Node) or an
   `ArrayBuffer` (web) must now convert to bytes first.

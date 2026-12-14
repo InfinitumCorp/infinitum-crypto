@@ -14,6 +14,9 @@ const cat = (...p: Uint8Array[]) => {
   return o;
 };
 const bs = (u: Uint8Array) => u as unknown as BufferSource;
+// The async functions below copy their byte inputs before the first `await`, so a caller that
+// reuses or wipes a buffer while the promise is pending cannot change the result. (`importKey` and
+// `digest` copy at call time themselves.) `new Uint8Array(x)` always copies; Buffer's slice() does not.
 
 async function deriveKey(master: Uint8Array, salt: Uint8Array, info: string): Promise<CryptoKey> {
   if (master.length !== F.MASTER_LEN) throw new F.Inf5Error("master key must be 64 bytes");
@@ -32,16 +35,22 @@ export async function sealGcm(master: Uint8Array, info: string, pt: Uint8Array,
   F.assertLen(nonce, F.GCM_NONCE_LEN, "nonce");
   F.assertSealInfo(info); // browsers may accept a longer info, but Node could never open the result
   const h = F.header(F.ALG_GCM);
-  const key = await deriveKey(master, salt, info);
-  const ct = new Uint8Array(await s.encrypt(
-    { name: "AES-GCM", iv: bs(nonce), additionalData: bs(cat(h, enc.encode(info))), tagLength: 128 }, key, bs(pt)));
-  return cat(h, salt, nonce, ct); // WebCrypto appends the 16-byte tag
+  const ownSalt = new Uint8Array(salt), ownNonce = new Uint8Array(nonce), ownPt = new Uint8Array(pt);
+  try {
+    const key = await deriveKey(master, ownSalt, info);
+    const ct = new Uint8Array(await s.encrypt({ name: "AES-GCM", iv: bs(ownNonce),
+      additionalData: bs(cat(h, enc.encode(info))), tagLength: 128 }, key, bs(ownPt)));
+    return cat(h, ownSalt, ownNonce, ct); // WebCrypto appends the 16-byte tag
+  } finally {
+    ownPt.fill(0);
+  }
 }
 
 export async function openGcm(master: Uint8Array, info: string, env: Uint8Array): Promise<Uint8Array> {
   F.parseHeader(env);
   if (env[5] !== F.ALG_GCM) throw new F.Inf5Error("not a GCM envelope");
   if (env.length < F.GCM_MIN_ENVELOPE) throw new F.Inf5Error("short envelope");
+  env = new Uint8Array(env);
   let o = F.HEADER_LEN;
   const salt = env.subarray(o, (o += F.SALT_LEN));
   const nonce = env.subarray(o, (o += F.GCM_NONCE_LEN));
@@ -57,11 +66,22 @@ export async function openGcm(master: Uint8Array, info: string, env: Uint8Array)
 }
 
 export async function hmacSha512(key: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
+  const own = new Uint8Array(data);
   const k = await s.importKey("raw", bs(key), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
-  return new Uint8Array(await s.sign("HMAC", k, bs(data)));
+  return new Uint8Array(await s.sign("HMAC", k, bs(own)));
 }
 export async function sha512(d: Uint8Array): Promise<Uint8Array> {
   return new Uint8Array(await s.digest("SHA-512", bs(d)));
+}
+
+/**
+ * Wrap legacy/plaintext data (parity with node.ts `migrateToGcm`): resolves to `data` itself if it
+ * is already an INF5 envelope (GCM or XTS), else to a new GCM envelope. This is a structural check
+ * only; it does not authenticate an existing envelope.
+ */
+export async function migrateToGcm(master: Uint8Array, info: string, data: Uint8Array): Promise<Uint8Array> {
+  // sealGcm is reached without an await, so it still copies the inputs at call time.
+  return F.isEnvelope(data) ? data : sealGcm(master, info, data);
 }
 
 /**
@@ -96,10 +116,16 @@ export async function rewrap(oldMaster: Uint8Array, newMaster: Uint8Array, info:
   }
   const { alg } = F.parseHeader(env);
   if (alg !== F.ALG_GCM) throw new F.Inf5Error("web rewrap supports GCM envelopes only");
-  const pt = await openGcm(oldMaster, info, env);
+  // Used after an await: a caller wiping its new key meanwhile must not get data sealed under zeros.
+  const ownNew = new Uint8Array(newMaster);
   try {
-    return await sealGcm(newMaster, newInfo, pt);
+    const pt = await openGcm(oldMaster, info, env);
+    try {
+      return await sealGcm(ownNew, newInfo, pt);
+    } finally {
+      pt.fill(0);
+    }
   } finally {
-    pt.fill(0);
+    ownNew.fill(0);
   }
 }

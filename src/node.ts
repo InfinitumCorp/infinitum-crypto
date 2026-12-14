@@ -17,7 +17,37 @@ export function ctEqual(a: Uint8Array, b: Uint8Array): boolean {
 function checkMaster(m: Uint8Array) {
   if (m.length !== F.MASTER_LEN) throw new F.Inf5Error("master key must be 64 bytes");
 }
-const cat = (...p: Uint8Array[]) => u8(Buffer.concat(p));
+/**
+ * Concatenate into a buffer the result owns. Not Buffer.concat: it places small results in Node's
+ * shared pool, so `result.buffer` (and structuredClone/postMessage) would expose other calls' data.
+ */
+const cat = (...p: Uint8Array[]) => {
+  const o = new Uint8Array(p.reduce((n, x) => n + x.byteLength, 0));
+  let i = 0; for (const x of p) { o.set(x, i); i += x.byteLength; }
+  return o;
+};
+/** Run a cipher over `data` and wipe its intermediate chunks (plaintext when decrypting), even on failure. */
+function runCipher(x: { update(d: Uint8Array): Buffer; final(): Buffer }, data: Uint8Array): Uint8Array {
+  const head = x.update(data);
+  try {
+    const tail = x.final();
+    try { return cat(head, tail); }
+    finally { tail.fill(0); }
+  } finally {
+    head.fill(0);
+  }
+}
+
+/**
+ * Run `use` with a fresh HKDF output and zero it afterwards, even if `use` throws.
+ * `use` must not return the key or a view into it. Node's ciphers and HMAC keep their own copies.
+ */
+function withKey<T>(master: Uint8Array, salt: Uint8Array, info: string, len: number,
+  use: (key: Uint8Array) => T): T {
+  const key = hkdfSha512(master, salt, info, len);
+  try { return use(key); }
+  finally { key.fill(0); }
+}
 
 export interface TestOverrides { salt?: Uint8Array; nonce?: Uint8Array; tweak?: Uint8Array }
 
@@ -30,11 +60,12 @@ export function sealGcm(master: Uint8Array, info: string, pt: Uint8Array, o: Tes
   F.assertLen(nonce, F.GCM_NONCE_LEN, "nonce");
   F.assertSealInfo(info);
   const h = F.header(F.ALG_GCM);
-  const key = hkdfSha512(master, salt, info, 32);
-  const ci = c.createCipheriv("aes-256-gcm", key, nonce);
-  ci.setAAD(cat(h, Buffer.from(info, "utf8")));
-  const ct = Buffer.concat([ci.update(pt), ci.final()]);
-  return cat(h, salt, nonce, ct, ci.getAuthTag());
+  return withKey(master, salt, info, 32, (key) => {
+    const ci = c.createCipheriv("aes-256-gcm", key, nonce);
+    ci.setAAD(cat(h, Buffer.from(info, "utf8")));
+    const ct = runCipher(ci, pt);
+    return cat(h, salt, nonce, ct, ci.getAuthTag());
+  });
 }
 
 export function openGcm(master: Uint8Array, info: string, env: Uint8Array): Uint8Array {
@@ -47,12 +78,13 @@ export function openGcm(master: Uint8Array, info: string, env: Uint8Array): Uint
   const nonce = env.subarray(o, (o += F.GCM_NONCE_LEN));
   const ct = env.subarray(o, env.length - F.GCM_TAG_LEN);
   const tag = env.subarray(env.length - F.GCM_TAG_LEN);
-  const key = hkdfSha512(master, salt, info, 32);
-  const d = c.createDecipheriv("aes-256-gcm", key, nonce);
-  d.setAAD(cat(env.subarray(0, F.HEADER_LEN), Buffer.from(info, "utf8")));
-  d.setAuthTag(tag);
-  try { return u8(Buffer.concat([d.update(ct), d.final()])); }
-  catch { throw new F.Inf5Error("authentication failed"); }
+  return withKey(master, salt, info, 32, (key) => {
+    const d = c.createDecipheriv("aes-256-gcm", key, nonce);
+    d.setAAD(cat(env.subarray(0, F.HEADER_LEN), Buffer.from(info, "utf8")));
+    d.setAuthTag(tag);
+    try { return runCipher(d, ct); }
+    catch { throw new F.Inf5Error("authentication failed"); }
+  });
 }
 
 export function assertXtsHalvesDiffer(k: Uint8Array) {
@@ -60,8 +92,13 @@ export function assertXtsHalvesDiffer(k: Uint8Array) {
   if (c.timingSafeEqual(k.subarray(0, 32), k.subarray(32))) throw new F.Inf5Error("XTS key halves are equal");
 }
 
-/** 16-byte little-endian tweak from a sector/offset number (IEEE 1619 convention). */
+/**
+ * 16-byte little-endian tweak from a sector/offset number (IEEE 1619 convention).
+ * Throws Inf5Error unless `sector` is a bigint in 0 .. 2^128-1.
+ */
 export function tweakFromSector(sector: bigint): Uint8Array {
+  if (typeof sector !== "bigint" || sector < 0n || sector >> 128n !== 0n)
+    throw new F.Inf5Error("sector must be a bigint in 0 .. 2^128-1");
   const t = Buffer.alloc(16);
   t.writeBigUInt64LE(sector & 0xffffffffffffffffn, 0);
   t.writeBigUInt64LE(sector >> 64n, 8);
@@ -74,7 +111,7 @@ export function xtsRaw(key: Uint8Array, tweak: Uint8Array, data: Uint8Array, enc
   if (data.length < F.XTS_MIN_LEN) throw new F.Inf5Error("XTS needs >= 16 bytes");
   if (data.length > F.XTS_MAX_LEN) throw new F.Inf5Error(`XTS takes at most ${F.XTS_MAX_LEN} bytes`);
   const x = enc ? c.createCipheriv("aes-256-xts", key, tweak) : c.createDecipheriv("aes-256-xts", key, tweak);
-  return u8(Buffer.concat([x.update(data), x.final()]));
+  return runCipher(x, data);
 }
 
 export function sealXts(master: Uint8Array, info: string, pt: Uint8Array, tweak: Uint8Array, o: TestOverrides = {}): Uint8Array {
@@ -84,10 +121,11 @@ export function sealXts(master: Uint8Array, info: string, pt: Uint8Array, tweak:
   F.assertLen(salt, F.SALT_LEN, "salt");
   F.assertSealInfo(info);
   const h = F.header(F.ALG_XTS);
-  const okm = hkdfSha512(master, salt, info, 128);
-  const ct = xtsRaw(okm.subarray(0, 64), tweak, pt, true);
-  const body = cat(h, salt, tweak, ct);
-  return cat(body, hmacSha512(okm.subarray(64), cat(body, Buffer.from(info, "utf8"))));
+  return withKey(master, salt, info, 128, (okm) => {
+    const ct = xtsRaw(okm.subarray(0, 64), tweak, pt, true);
+    const body = cat(h, salt, tweak, ct);
+    return cat(body, hmacSha512(okm.subarray(64), cat(body, Buffer.from(info, "utf8"))));
+  });
 }
 
 export function openXts(master: Uint8Array, info: string, env: Uint8Array): Uint8Array {
@@ -96,12 +134,13 @@ export function openXts(master: Uint8Array, info: string, env: Uint8Array): Uint
   if (env[5] !== F.ALG_XTS) throw new F.Inf5Error("not an XTS envelope");
   if (env.length < F.XTS_MIN_ENVELOPE) throw new F.Inf5Error("short envelope");
   const salt = env.subarray(F.HEADER_LEN, F.HEADER_LEN + F.SALT_LEN);
-  const okm = hkdfSha512(master, salt, info, 128);
-  const body = env.subarray(0, env.length - F.MAC_LEN);
-  const want = hmacSha512(okm.subarray(64), cat(body, Buffer.from(info, "utf8")));
-  if (!ctEqual(want, env.subarray(env.length - F.MAC_LEN))) throw new F.Inf5Error("authentication failed");
-  const t0 = F.HEADER_LEN + F.SALT_LEN;
-  return xtsRaw(okm.subarray(0, 64), body.subarray(t0, t0 + 16), body.subarray(t0 + 16), false);
+  return withKey(master, salt, info, 128, (okm) => {
+    const body = env.subarray(0, env.length - F.MAC_LEN);
+    const want = hmacSha512(okm.subarray(64), cat(body, Buffer.from(info, "utf8")));
+    if (!ctEqual(want, env.subarray(env.length - F.MAC_LEN))) throw new F.Inf5Error("authentication failed");
+    const t0 = F.HEADER_LEN + F.SALT_LEN;
+    return xtsRaw(okm.subarray(0, 64), body.subarray(t0, t0 + 16), body.subarray(t0 + 16), false);
+  });
 }
 
 /** Minimum Argon2id cost accepted without `unsafeLowCost` (OWASP floor: 19 MiB, 2 passes). */
@@ -117,17 +156,13 @@ export interface Argon2Params {
 
 const isPosInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
 
-/**
- * Argon2id (RFC 9106) -> 64-byte master via HKDF-SHA-512. Defaults: m=64MiB,t=3,p=1.
- * Rejects (Inf5Error) a non-string info, non-integer params, parallelism outside 1..255, memory < 8*parallelism,
- * and, unless `unsafeLowCost` is set, memory < 19 MiB or passes < 2.
- */
-export function argon2idMaster(password: Uint8Array, salt: Uint8Array, info: string,
-  p: Argon2Params = {}): Uint8Array {
+/** Validate the inputs and build the node:crypto Argon2 parameters (shared by both derivations). */
+function argon2Args(password: Uint8Array, salt: Uint8Array, info: string, p: Argon2Params) {
   if (!(password instanceof Uint8Array)) throw new F.Inf5Error("password must be bytes");
   if (!(salt instanceof Uint8Array) || salt.length < 16) throw new F.Inf5Error("salt must be >= 16 bytes");
   // Type only: this also re-derives masters for existing data, so the other seal checks stay on seal.
   if (typeof info !== "string") throw new F.Inf5Error("info must be a string");
+  F.assertInfo(info); // before the expensive step, not after it
   // `=== undefined` (not `??`) so an explicit null is rejected instead of silently defaulted.
   const memory = p.memory === undefined ? 65536 : p.memory;
   const passes = p.passes === undefined ? 3 : p.passes;
@@ -135,13 +170,49 @@ export function argon2idMaster(password: Uint8Array, salt: Uint8Array, info: str
   if (!isPosInt(memory) || !isPosInt(passes) || !isPosInt(parallelism))
     throw new F.Inf5Error("argon2 memory/passes/parallelism must be positive integers");
   if (parallelism > ARGON2_MAX_PARALLELISM) throw new F.Inf5Error("argon2 parallelism must be <= 255");
+  if (memory > 0xffffffff || passes > 0xffffffff) throw new F.Inf5Error("argon2 memory/passes must be < 2^32");
   if (memory < 8 * parallelism) throw new F.Inf5Error("argon2 memory must be >= 8 KiB per lane");
   if (!p.unsafeLowCost && (memory < ARGON2_MIN_MEMORY_KIB || passes < ARGON2_MIN_PASSES))
     throw new F.Inf5Error(`argon2 cost below floor (memory >= ${ARGON2_MIN_MEMORY_KIB} KiB, passes >= ${ARGON2_MIN_PASSES})`);
-  const tag = c.argon2Sync("argon2id", {
-    message: password, nonce: salt, parallelism, tagLength: 64, memory, passes,
-  });
-  return hkdfSha512(u8(tag), salt, info, F.MASTER_LEN);
+  return { message: password, nonce: salt, parallelism, tagLength: 64, memory, passes };
+}
+
+/** HKDF the Argon2 tag into the master, then zero the tag. */
+function argon2Finish(tag: Buffer, salt: Uint8Array, info: string): Uint8Array {
+  try { return hkdfSha512(u8(tag), salt, info, F.MASTER_LEN); }
+  finally { tag.fill(0); }
+}
+
+/**
+ * Argon2id (RFC 9106) -> 64-byte master via HKDF-SHA-512. Defaults: m=64MiB,t=3,p=1.
+ * Rejects (Inf5Error) a non-string or over-long info, non-integer params, memory/passes >= 2^32,
+ * parallelism outside 1..255, memory < 8*parallelism,
+ * and, unless `unsafeLowCost` is set, memory < 19 MiB or passes < 2.
+ * Blocks the thread while it runs; servers should use `argon2idMasterAsync`.
+ */
+export function argon2idMaster(password: Uint8Array, salt: Uint8Array, info: string,
+  p: Argon2Params = {}): Uint8Array {
+  return argon2Finish(c.argon2Sync("argon2id", argon2Args(password, salt, info, p)), salt, info);
+}
+
+/**
+ * Same inputs, checks and result as `argon2idMaster`, but Argon2 runs off the event loop.
+ * Invalid input rejects the promise with Inf5Error. `password` and `salt` are copied before this
+ * returns, so the caller may wipe or reuse its buffers immediately.
+ */
+export async function argon2idMasterAsync(password: Uint8Array, salt: Uint8Array, info: string,
+  p: Argon2Params = {}): Promise<Uint8Array> {
+  const args = argon2Args(password, salt, info, p);
+  // A salt changed while Argon2 runs would otherwise reach HKDF and yield a wrong master.
+  args.message = new Uint8Array(password);
+  args.nonce = new Uint8Array(salt);
+  try {
+    const tag = await new Promise<Buffer>((resolve, reject) =>
+      c.argon2("argon2id", args, (err, key) => (err ? reject(err) : resolve(key))));
+    return argon2Finish(tag, args.nonce, info);
+  } finally {
+    args.message.fill(0);
+  }
 }
 
 /**
@@ -150,12 +221,7 @@ export function argon2idMaster(password: Uint8Array, salt: Uint8Array, info: str
  * This is a structural check only; it does not authenticate the envelope.
  */
 export function migrateToGcm(master: Uint8Array, info: string, data: Uint8Array): Uint8Array {
-  let isInf5 = false;
-  try {
-    const { alg } = F.parseHeader(data);
-    isInf5 = data.length >= (alg === F.ALG_GCM ? F.GCM_MIN_ENVELOPE : F.XTS_MIN_ENVELOPE);
-  } catch { /* legacy/plaintext */ }
-  return isInf5 ? data : sealGcm(master, info, data);
+  return F.isEnvelope(data) ? data : sealGcm(master, info, data);
 }
 
 /** Open any inf512-v1 envelope, dispatching on the header alg byte. */

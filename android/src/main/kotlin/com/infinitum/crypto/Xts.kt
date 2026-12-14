@@ -3,6 +3,7 @@ package com.infinitum.crypto
 import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
+import com.infinitum.crypto.Inf5.useThenWipe
 
 /**
  * AES-256-XTS (IEEE 1619) over the platform AES block cipher.
@@ -28,10 +29,13 @@ object Xts {
 
     fun crypt(key: ByteArray, tweak: ByteArray, data: ByteArray, enc: Boolean): ByteArray {
         if (key.size != 64) throw Inf5Exception("XTS key must be 64 bytes")
-        if (MessageDigest.isEqual(key.copyOfRange(0, 32), key.copyOfRange(32, 64))) throw Inf5Exception("XTS key halves are equal")
+        val equalHalves = key.copyOfRange(0, 32).useThenWipe { a ->
+            key.copyOfRange(32, 64).useThenWipe { b -> MessageDigest.isEqual(a, b) }
+        }
+        if (equalHalves) throw Inf5Exception("XTS key halves are equal")
         if (tweak.size != 16 || data.size < 16) throw Inf5Exception("bad tweak/data length")
-        val c1 = aes(key.copyOfRange(0, 32), enc)
-        var t = aes(key.copyOfRange(32, 64), true).doFinal(tweak)
+        val c1 = key.copyOfRange(0, 32).useThenWipe { aes(it, enc) }
+        var t = key.copyOfRange(32, 64).useThenWipe { aes(it, true) }.doFinal(tweak)
         fun blk(src: ByteArray, off: Int, tw: ByteArray) = xor(c1.doFinal(xor(src, tw, off)), tw)
         val out = ByteArray(data.size)
         val full = data.size / 16; val rem = data.size % 16
@@ -63,19 +67,22 @@ object Xts {
         Inf5.checkLen(salt, Inf5.SALT_LEN, "salt")
         Inf5.checkInfo(info)
         if (pt.size > MAX_DATA_LEN) throw Inf5Exception("XTS takes at most $MAX_DATA_LEN bytes")
-        val okm = Inf5.hkdfSha512(master, salt, info, 128)
-        val body = Inf5.header(Inf5.ALG_XTS) + salt + tweak + crypt(okm.copyOfRange(0, 64), tweak, pt, true)
-        return body + Inf5.hmacSha512(okm.copyOfRange(64, 128), body + info.toByteArray(Charsets.UTF_8))
+        return Inf5.hkdfSha512(master, salt, info, 128).useThenWipe { okm ->
+            val ct = okm.copyOfRange(0, 64).useThenWipe { crypt(it, tweak, pt, true) }
+            val body = Inf5.header(Inf5.ALG_XTS) + salt + tweak + ct
+            body + okm.copyOfRange(64, 128).useThenWipe { Inf5.hmacSha512(it, body + info.toByteArray(Charsets.UTF_8)) }
+        }
     }
 
     fun open(master: ByteArray, info: String, env: ByteArray): ByteArray {
         if (master.size != Inf5.MASTER_LEN) throw Inf5Exception("master must be 64 bytes")
         if (env.size < 8 + 32 + 16 + 16 + 64 || env[5].toInt() != Inf5.ALG_XTS || env[4].toInt() != 1 || env[6].toInt() != 1 || env[7].toInt() != 0 ||
             !env.copyOfRange(0, 4).contentEquals(byteArrayOf(0x49, 0x4e, 0x46, 0x35))) throw Inf5Exception("bad envelope")
-        val okm = Inf5.hkdfSha512(master, env.copyOfRange(8, 40), info, 128)
-        val body = env.copyOfRange(0, env.size - 64)
-        val want = Inf5.hmacSha512(okm.copyOfRange(64, 128), body + info.toByteArray(Charsets.UTF_8))
-        if (!MessageDigest.isEqual(want, env.copyOfRange(env.size - 64, env.size))) throw Inf5Exception("authentication failed")
-        return crypt(okm.copyOfRange(0, 64), body.copyOfRange(40, 56), body.copyOfRange(56, body.size), false)
+        return Inf5.hkdfSha512(master, env.copyOfRange(8, 40), info, 128).useThenWipe { okm ->
+            val body = env.copyOfRange(0, env.size - 64)
+            val want = okm.copyOfRange(64, 128).useThenWipe { Inf5.hmacSha512(it, body + info.toByteArray(Charsets.UTF_8)) }
+            if (!MessageDigest.isEqual(want, env.copyOfRange(env.size - 64, env.size))) throw Inf5Exception("authentication failed")
+            okm.copyOfRange(0, 64).useThenWipe { crypt(it, body.copyOfRange(40, 56), body.copyOfRange(56, body.size), false) }
+        }
     }
 }

@@ -75,6 +75,16 @@ export async function sha512(d: Uint8Array): Promise<Uint8Array> {
 }
 
 /**
+ * Wrap legacy/plaintext data (parity with node.ts `migrateToGcm`): resolves to `data` itself if it
+ * is already an INF5 envelope (GCM or XTS), else to a new GCM envelope. This is a structural check
+ * only; it does not authenticate an existing envelope.
+ */
+export async function migrateToGcm(master: Uint8Array, info: string, data: Uint8Array): Promise<Uint8Array> {
+  // sealGcm is reached without an await, so it still copies the inputs at call time.
+  return F.isEnvelope(data) ? data : sealGcm(master, info, data);
+}
+
+/**
  * Open any inf512-v1 envelope by header (parity with node.ts `openAny`). WebCrypto has no
  * AES-XTS, so XTS envelopes throw a clear Inf5Error instead of a confusing GCM failure;
  * open those with node.ts (or a native client). Malformed headers throw Inf5Error.

@@ -54,10 +54,13 @@ Kotlin has the same pair, `Inf5.openAny(master, info, envelope)` and
 Kotlin also has `Inf5.migrateToGcm(master, info, data)`: data that is already an INF5 envelope is
 returned unchanged (a structural check, not authentication), anything else is sealed with AES-GCM.
 
+The Node and web entries export `migrateToGcm(master, info, data)` with the same rule (async on the
+web). An existing XTS envelope is also returned unchanged, although the web entry cannot open it.
+
 In browsers and Workers the same calls are async and GCM only:
 
 ```ts
-import { sealGcm, openAny, rewrap, infoString, randomMaster } from "@infinitumcorp/crypto/web";
+import { sealGcm, openAny, rewrap, migrateToGcm, infoString, randomMaster } from "@infinitumcorp/crypto/web";
 
 const oldMaster = randomMaster();
 const newMaster = randomMaster();
@@ -65,6 +68,7 @@ const info = infoString("myapp", "notes", "note-42");
 const env = await sealGcm(oldMaster, info, new TextEncoder().encode("hi"));
 const rotated = await rewrap(oldMaster, newMaster, info, env);
 await openAny(newMaster, info, rotated);
+await migrateToGcm(newMaster, info, new TextEncoder().encode("legacy note")); // sealed
 ```
 
 ## Master key from a password (Node)

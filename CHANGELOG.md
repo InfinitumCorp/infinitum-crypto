@@ -12,6 +12,7 @@ below change APIs, validation and packaging only, never the byte layout.
 - Tests: rotation, web/node interop, packaging/exports guard, deterministic envelope fuzzing.
 - Kotlin `Inf5.openAny` and `Inf5.rewrap` (GCM and XTS), with the same behaviour as the Node entry.
 - Kotlin `Inf5.migrateToGcm`, matching the Node entry.
+- Web `migrateToGcm`, matching the Node entry, and `isEnvelope` (structural header and length check).
 - `argon2idMasterAsync`: `argon2idMaster` without blocking the event loop (Node entry).
 - README usage for `openAny`, `rewrap` (Node and web) and `argon2idMaster` params; a test type-checks
   and runs every README `ts` example so they cannot drift from the API.

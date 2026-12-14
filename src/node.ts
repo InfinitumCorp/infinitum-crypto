@@ -221,12 +221,7 @@ export async function argon2idMasterAsync(password: Uint8Array, salt: Uint8Array
  * This is a structural check only; it does not authenticate the envelope.
  */
 export function migrateToGcm(master: Uint8Array, info: string, data: Uint8Array): Uint8Array {
-  let isInf5 = false;
-  try {
-    const { alg } = F.parseHeader(data);
-    isInf5 = data.length >= (alg === F.ALG_GCM ? F.GCM_MIN_ENVELOPE : F.XTS_MIN_ENVELOPE);
-  } catch { /* legacy/plaintext */ }
-  return isInf5 ? data : sealGcm(master, info, data);
+  return F.isEnvelope(data) ? data : sealGcm(master, info, data);
 }
 
 /** Open any inf512-v1 envelope, dispatching on the header alg byte. */

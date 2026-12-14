@@ -111,9 +111,11 @@ export class Inf5Error extends Error {
 
 /**
  * True if `data` has a valid INF5 header and at least the minimum length for its alg. A structural
- * check only, used to skip already-migrated data: it does not authenticate anything.
+ * check only, used to skip already-migrated data: it does not authenticate anything. Anything that
+ * is not a Uint8Array is false, so migration passes it to the seal checks instead of returning it.
  */
 export function isEnvelope(data: Uint8Array): boolean {
+  if (!isBytes(data)) return false;
   try {
     const { alg } = parseHeader(data);
     return data.length >= (alg === ALG_GCM ? GCM_MIN_ENVELOPE : XTS_MIN_ENVELOPE);

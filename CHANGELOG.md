@@ -18,6 +18,8 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- TypeScript `isEnvelope` is false for anything but a `Uint8Array`, so `migrateToGcm` (Node and web) throws
+  `Inf5Error` for an envelope-shaped number array or wider typed array instead of returning it unsealed.
 - Node `hkdfSha512` throws `Inf5Error` for a length outside 0..16320 instead of raw `node:crypto`
   errors, and returns an empty array for 0, matching Kotlin.
 - Kotlin `Xts.tweakFromSector` throws `Inf5Exception` for a negative sector, as the Node entry rejects one.

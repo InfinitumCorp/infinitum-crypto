@@ -148,6 +148,24 @@ class VectorsTest {
         for (n in listOf(-1, 16321)) assertFailsWith<Inf5Exception> { Inf5.hkdfSha512(ikm, ByteArray(0), "ctx", n) }
     }
 
+    @Test fun useThenWipeZeroesTheSecretAlsoOnFailure() {
+        with(Inf5) {
+            val ok = ByteArray(32) { 7 }
+            assertEquals(224, ok.useThenWipe { k -> k.sumOf { it.toInt() } })
+            assertContentEquals(ByteArray(32), ok)
+            val failed = ByteArray(32) { 7 }
+            assertFailsWith<Inf5Exception> { failed.useThenWipe<Unit> { throw Inf5Exception("boom") } }
+            assertContentEquals(ByteArray(32), failed)
+        }
+    }
+
+    @Test fun xtsCryptLeavesTheCallersKeyIntact() {
+        val key = ByteArray(64) { it.toByte() }; val tweak = ByteArray(16); val pt = ByteArray(33) { 5 }
+        val ct = Xts.crypt(key, tweak, pt, true)
+        assertContentEquals(ByteArray(64) { it.toByte() }, key)
+        assertContentEquals(pt, Xts.crypt(key, tweak, ct, false))
+    }
+
     @Test fun rejectsBadSaltAndNonceLengths() {
         val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }; val info = Inf5.info("test", "len", "1"); val pt = ByteArray(32)
         for (n in listOf(0, 31, 33)) {

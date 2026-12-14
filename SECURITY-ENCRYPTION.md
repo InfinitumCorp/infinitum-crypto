@@ -37,6 +37,7 @@ alg 1 = GCM, alg 2 = XTS+HMAC. See `src/format.ts` and `vectors/inf512-v1.json`.
 - Does not protect keys in a compromised running process, metadata (sizes, `info` strings, timing), or data
   before encryption / after decryption. Key storage and rotation are the host app's job.
 - Node seal/open paths zero their per-envelope HKDF keys after use (best effort: OpenSSL holds its own copies).
+  Kotlin does the same; JCE key specs, cipher and MAC state keep copies, and the JVM may move arrays.
 - Node results own their `ArrayBuffer` (nothing else is reachable through `result.buffer`). Wiping the
   returned plaintext and keys when done is still the caller's job; JavaScript cannot guarantee that no other
   copy remains in memory.

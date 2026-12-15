@@ -110,6 +110,8 @@ export function tweakFromSector(sector: bigint): Uint8Array {
 
 export function xtsRaw(key: Uint8Array, tweak: Uint8Array, data: Uint8Array, enc: boolean): Uint8Array {
   assertXtsHalvesDiffer(key);
+  // Node would UTF-8 encode a string, and a wider typed array's `length` is not in bytes.
+  if (!F.isBytes(data)) throw new F.Inf5Error("data must be a Uint8Array");
   if (!F.isBytes(tweak) || tweak.length !== 16) throw new F.Inf5Error("tweak must be 16 bytes");
   if (data.length < F.XTS_MIN_LEN) throw new F.Inf5Error("XTS needs >= 16 bytes");
   if (data.length > F.XTS_MAX_LEN) throw new F.Inf5Error(`XTS takes at most ${F.XTS_MAX_LEN} bytes`);
@@ -161,8 +163,8 @@ const isPosInt = (v: unknown): v is number => typeof v === "number" && Number.is
 
 /** Validate the inputs and build the node:crypto Argon2 parameters (shared by both derivations). */
 function argon2Args(password: Uint8Array, salt: Uint8Array, info: string, p: Argon2Params) {
-  if (!(password instanceof Uint8Array)) throw new F.Inf5Error("password must be bytes");
-  if (!(salt instanceof Uint8Array) || salt.length < 16) throw new F.Inf5Error("salt must be >= 16 bytes");
+  if (!F.isBytes(password)) throw new F.Inf5Error("password must be bytes");
+  if (!F.isBytes(salt) || salt.length < 16) throw new F.Inf5Error("salt must be >= 16 bytes");
   // Type only: this also re-derives masters for existing data, so the other seal checks stay on seal.
   if (typeof info !== "string") throw new F.Inf5Error("info must be a string");
   F.assertInfo(info); // before the expensive step, not after it

@@ -18,6 +18,8 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- Node open paths, `rewrap` and `hkdfSha512` throw `Inf5Error` for a missing or numeric `info` instead of a
+  raw `TypeError`. Inputs that opened before still open.
 - TypeScript open paths, `rewrap` and `xtsRaw` throw `Inf5Error` for a missing or non-byte master/XTS key
   (they used to throw raw `TypeError`s). Node open paths still accept a 64-character string, as before.
 - TypeScript open paths and `rewrap` throw `Inf5Error` for an envelope that is not a `Uint8Array` (they used

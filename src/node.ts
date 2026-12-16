@@ -17,9 +17,6 @@ export function ctEqual(a: Uint8Array, b: Uint8Array): boolean {
   // byteLength too: timingSafeEqual throws on a mismatch, and rewrap still takes odd old keys.
   return a.length === b.length && a.byteLength === b.byteLength && c.timingSafeEqual(a, b);
 }
-function checkMaster(m: Uint8Array) {
-  if (m.length !== F.MASTER_LEN) throw new F.Inf5Error("master key must be 64 bytes");
-}
 /**
  * Concatenate into a buffer the result owns. Not Buffer.concat: it places small results in Node's
  * shared pool, so `result.buffer` (and structuredClone/postMessage) would expose other calls' data.
@@ -72,7 +69,7 @@ export function sealGcm(master: Uint8Array, info: string, pt: Uint8Array, o: Tes
 }
 
 export function openGcm(master: Uint8Array, info: string, env: Uint8Array): Uint8Array {
-  checkMaster(master);
+  F.assertOpenMaster(master);
   F.parseHeader(env);
   if (env[5] !== F.ALG_GCM) throw new F.Inf5Error("not a GCM envelope");
   if (env.length < F.GCM_MIN_ENVELOPE) throw new F.Inf5Error("short envelope");
@@ -91,7 +88,7 @@ export function openGcm(master: Uint8Array, info: string, env: Uint8Array): Uint
 }
 
 export function assertXtsHalvesDiffer(k: Uint8Array) {
-  if (k.length !== 64) throw new F.Inf5Error("XTS key must be 64 bytes");
+  if (!F.isBytes(k) || k.length !== 64) throw new F.Inf5Error("XTS key must be 64 bytes in a Uint8Array");
   if (c.timingSafeEqual(k.subarray(0, 32), k.subarray(32))) throw new F.Inf5Error("XTS key halves are equal");
 }
 
@@ -134,7 +131,7 @@ export function sealXts(master: Uint8Array, info: string, pt: Uint8Array, tweak:
 }
 
 export function openXts(master: Uint8Array, info: string, env: Uint8Array): Uint8Array {
-  checkMaster(master);
+  F.assertOpenMaster(master);
   F.parseHeader(env);
   if (env[5] !== F.ALG_XTS) throw new F.Inf5Error("not an XTS envelope");
   if (env.length < F.XTS_MIN_ENVELOPE) throw new F.Inf5Error("short envelope");
@@ -244,7 +241,7 @@ export function openAny(master: Uint8Array, info: string, env: Uint8Array): Uint
  */
 export function rewrap(oldMaster: Uint8Array, newMaster: Uint8Array, info: string,
   env: Uint8Array, newInfo: string = info): Uint8Array {
-  checkMaster(oldMaster);
+  F.assertOpenMaster(oldMaster);
   F.assertSealMaster(newMaster);
   if (ctEqual(oldMaster, newMaster) && newInfo === info) {
     throw new F.Inf5Error("rewrap needs a different master key or info");

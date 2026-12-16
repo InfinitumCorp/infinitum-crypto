@@ -18,6 +18,8 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- TypeScript open paths, `rewrap` and `xtsRaw` throw `Inf5Error` for a missing or non-byte master/XTS key
+  (they used to throw raw `TypeError`s). Node open paths still accept a 64-character string, as before.
 - TypeScript open paths and `rewrap` throw `Inf5Error` for an envelope that is not a `Uint8Array` (they used
   to throw raw `TypeError`s for a missing one, and web `openGcm` accepted a number array). `xtsRaw` requires
   `Uint8Array` data too; it used to encrypt the UTF-8 bytes of a string.

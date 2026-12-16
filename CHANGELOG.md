@@ -18,6 +18,9 @@ below change APIs, validation and packaging only, never the byte layout.
   and runs every README `ts` example so they cannot drift from the API.
 
 ### Changed / security
+- Web `hmacSha512` throws `Inf5Error` for data that is not a `Uint8Array`. Since it began copying its input
+  (below), a string was read as empty, so every string got the same MAC, and wider typed arrays were
+  truncated. An `ArrayBuffer` or other view from an untyped caller must now be wrapped in a `Uint8Array`.
 - Node open paths, `rewrap` and `hkdfSha512` throw `Inf5Error` for a missing or numeric `info` instead of a
   raw `TypeError`. Inputs that opened before still open.
 - TypeScript open paths, `rewrap` and `xtsRaw` throw `Inf5Error` for a missing or non-byte master/XTS key

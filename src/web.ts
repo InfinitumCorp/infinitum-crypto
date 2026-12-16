@@ -72,6 +72,8 @@ export async function openGcm(master: Uint8Array, info: string, env: Uint8Array)
 }
 
 export async function hmacSha512(key: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
+  // Checked because the copy below misreads other input: a string becomes empty, so all would share one MAC.
+  if (!F.isBytes(data)) throw new F.Inf5Error("data must be a Uint8Array");
   const own = new Uint8Array(data);
   const k = await s.importKey("raw", bs(key), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
   return new Uint8Array(await s.sign("HMAC", k, bs(own)));

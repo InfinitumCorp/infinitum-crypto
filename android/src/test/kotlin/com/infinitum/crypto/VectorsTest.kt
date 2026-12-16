@@ -174,6 +174,23 @@ class VectorsTest {
         assertContentEquals(pt, Xts.crypt(key, tweak, ct, false))
     }
 
+    /**
+     * Same inputs and digest as test/xts-lengths.test.ts (from OpenSSL). The vector file has only a few XTS
+     * lengths, so this pins every ciphertext-stealing remainder and a long tweak chain.
+     */
+    @Test fun xtsMatchesOpenSslAcrossLengths() {
+        val key = ByteArray(64) { it.toByte() }; val tweak = ByteArray(16) { (0xf0 + it).toByte() }
+        val all = MessageDigest.getInstance("SHA-256")
+        for (n in (16..80) + listOf(511, 512, 4095, 4096, 4097, 4111)) {
+            val pt = ByteArray(n) { (it * 31 + 7).toByte() }
+            val ct = Xts.crypt(key, tweak, pt, true)
+            assertEquals(n, ct.size)
+            assertContentEquals(pt, Xts.crypt(key, tweak, ct, false))
+            all.update(ct)
+        }
+        assertEquals("930e8b150330785f2786284de965ee84c0d249bf9638e2aea1dd3e6671eca1cd", x(all.digest()))
+    }
+
     @Test fun rejectsBadSaltAndNonceLengths() {
         val m = ByteArray(Inf5.MASTER_LEN) { it.toByte() }; val info = Inf5.info("test", "len", "1"); val pt = ByteArray(32)
         for (n in listOf(0, 31, 33)) {

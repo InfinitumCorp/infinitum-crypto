@@ -3,12 +3,21 @@ import * as F from "./format.js";
 
 const u8 = (b: Buffer | Uint8Array) => new Uint8Array(b.buffer, b.byteOffset, b.length);
 
+/**
+ * UTF-8 bytes of `info`. Open paths accept whatever Buffer.from does, so older data stays readable;
+ * a missing or numeric info is an Inf5Error instead of a raw TypeError.
+ */
+function infoBytes(info: string): Buffer {
+  try { return Buffer.from(info, "utf8"); }
+  catch { throw new F.Inf5Error("info must be a string"); }
+}
+
 /** HKDF-SHA-512 (RFC 5869). Throws Inf5Error unless `len` is an integer in 0..16320 (255 blocks). */
 export function hkdfSha512(ikm: Uint8Array, salt: Uint8Array, info: string, len: number): Uint8Array {
   F.assertInfo(info);
   if (!Number.isInteger(len) || len < 0 || len > 255 * 64) throw new F.Inf5Error("HKDF length must be 0..16320");
   if (len === 0) return new Uint8Array(0); // hkdfSync refuses it; the Kotlin entry returns nothing too
-  return u8(Buffer.from(c.hkdfSync("sha512", ikm, salt, Buffer.from(info, "utf8"), len)));
+  return u8(Buffer.from(c.hkdfSync("sha512", ikm, salt, infoBytes(info), len)));
 }
 export const sha512 = (d: Uint8Array) => u8(c.createHash("sha512").update(d).digest());
 export const hmacSha512 = (k: Uint8Array, d: Uint8Array) => u8(c.createHmac("sha512", k).update(d).digest());
@@ -16,9 +25,6 @@ export const randomMaster = () => u8(c.randomBytes(F.MASTER_LEN));
 export function ctEqual(a: Uint8Array, b: Uint8Array): boolean {
   // byteLength too: timingSafeEqual throws on a mismatch, and rewrap still takes odd old keys.
   return a.length === b.length && a.byteLength === b.byteLength && c.timingSafeEqual(a, b);
-}
-function checkMaster(m: Uint8Array) {
-  if (m.length !== F.MASTER_LEN) throw new F.Inf5Error("master key must be 64 bytes");
 }
 /**
  * Concatenate into a buffer the result owns. Not Buffer.concat: it places small results in Node's
@@ -72,7 +78,7 @@ export function sealGcm(master: Uint8Array, info: string, pt: Uint8Array, o: Tes
 }
 
 export function openGcm(master: Uint8Array, info: string, env: Uint8Array): Uint8Array {
-  checkMaster(master);
+  F.assertOpenMaster(master);
   F.parseHeader(env);
   if (env[5] !== F.ALG_GCM) throw new F.Inf5Error("not a GCM envelope");
   if (env.length < F.GCM_MIN_ENVELOPE) throw new F.Inf5Error("short envelope");
@@ -91,7 +97,7 @@ export function openGcm(master: Uint8Array, info: string, env: Uint8Array): Uint
 }
 
 export function assertXtsHalvesDiffer(k: Uint8Array) {
-  if (k.length !== 64) throw new F.Inf5Error("XTS key must be 64 bytes");
+  if (!F.isBytes(k) || k.length !== 64) throw new F.Inf5Error("XTS key must be 64 bytes in a Uint8Array");
   if (c.timingSafeEqual(k.subarray(0, 32), k.subarray(32))) throw new F.Inf5Error("XTS key halves are equal");
 }
 
@@ -134,7 +140,7 @@ export function sealXts(master: Uint8Array, info: string, pt: Uint8Array, tweak:
 }
 
 export function openXts(master: Uint8Array, info: string, env: Uint8Array): Uint8Array {
-  checkMaster(master);
+  F.assertOpenMaster(master);
   F.parseHeader(env);
   if (env[5] !== F.ALG_XTS) throw new F.Inf5Error("not an XTS envelope");
   if (env.length < F.XTS_MIN_ENVELOPE) throw new F.Inf5Error("short envelope");
@@ -244,7 +250,7 @@ export function openAny(master: Uint8Array, info: string, env: Uint8Array): Uint
  */
 export function rewrap(oldMaster: Uint8Array, newMaster: Uint8Array, info: string,
   env: Uint8Array, newInfo: string = info): Uint8Array {
-  checkMaster(oldMaster);
+  F.assertOpenMaster(oldMaster);
   F.assertSealMaster(newMaster);
   if (ctEqual(oldMaster, newMaster) && newInfo === info) {
     throw new F.Inf5Error("rewrap needs a different master key or info");

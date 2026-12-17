@@ -18,8 +18,14 @@ const bs = (u: Uint8Array) => u as unknown as BufferSource;
 // reuses or wipes a buffer while the promise is pending cannot change the result. (`importKey` and
 // `digest` copy at call time themselves.) `new Uint8Array(x)` always copies; Buffer's slice() does not.
 
+/** WebCrypto cannot import a string key, so unlike Node the web entry refuses one up front. */
+function assertMaster(m: Uint8Array): void {
+  F.assertOpenMaster(m);
+  if (!ArrayBuffer.isView(m)) throw new F.Inf5Error("master key must be 64 bytes");
+}
+
 async function deriveKey(master: Uint8Array, salt: Uint8Array, info: string): Promise<CryptoKey> {
-  if (master.length !== F.MASTER_LEN) throw new F.Inf5Error("master key must be 64 bytes");
+  assertMaster(master);
   const ikm = await s.importKey("raw", bs(master), "HKDF", false, ["deriveKey"]);
   return s.deriveKey({ name: "HKDF", hash: "SHA-512", salt: bs(salt), info: bs(enc.encode(info)) },
     ikm, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
@@ -66,6 +72,8 @@ export async function openGcm(master: Uint8Array, info: string, env: Uint8Array)
 }
 
 export async function hmacSha512(key: Uint8Array, data: Uint8Array): Promise<Uint8Array> {
+  // Checked because the copy below misreads other input: a string becomes empty, so all would share one MAC.
+  if (!F.isBytes(data)) throw new F.Inf5Error("data must be a Uint8Array");
   const own = new Uint8Array(data);
   const k = await s.importKey("raw", bs(key), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
   return new Uint8Array(await s.sign("HMAC", k, bs(own)));
@@ -109,7 +117,7 @@ const sameBytes = (a: Uint8Array, b: Uint8Array): boolean => {
  */
 export async function rewrap(oldMaster: Uint8Array, newMaster: Uint8Array, info: string,
   env: Uint8Array, newInfo: string = info): Promise<Uint8Array> {
-  if (oldMaster.length !== F.MASTER_LEN) throw new F.Inf5Error("master key must be 64 bytes");
+  assertMaster(oldMaster);
   F.assertSealMaster(newMaster);
   if (sameBytes(oldMaster, newMaster) && newInfo === info) {
     throw new F.Inf5Error("rewrap needs a different master key or info");

@@ -65,6 +65,17 @@ export function assertSealMaster(m: Uint8Array): void {
   }
 }
 
+/**
+ * Master key check for open paths. Looser than the seal check, so data sealed under a string key on
+ * Node stays readable, but a missing or non-byte key is an Inf5Error instead of a raw TypeError.
+ */
+export function assertOpenMaster(m: Uint8Array): void {
+  const v: unknown = m;
+  if (!(typeof v === "string" || ArrayBuffer.isView(v)) || m.length !== MASTER_LEN) {
+    throw new Inf5Error(`master key must be ${MASTER_LEN} bytes`);
+  }
+}
+
 export function header(alg: number): Uint8Array {
   return Uint8Array.from([...MAGIC, VERSION, alg, KDF_HKDF_SHA512, 0]);
 }

@@ -1,4 +1,5 @@
 import { OntologyContext } from './ontology.js';
+import { queryObjects, neighbours, findPaths, reachable, aggregateMetric } from './ontology-query.js';
 
 export interface AgentToolRequest {
   tool: string;
@@ -49,6 +50,27 @@ export class OntologyApiServer {
           const { upstreamId } = req.arguments;
           const impact = this.context.getImpact(upstreamId);
           return { success: true, data: impact };
+        }
+        case 'ontology_query_objects': {
+          const { typeName, filters, sortBy, sortDir, limit, offset } = req.arguments;
+          return { success: true, data: queryObjects(this.context, typeName, { filters, sortBy, sortDir, limit, offset }) };
+        }
+        case 'ontology_neighbours': {
+          const { type, id, direction, linkTypes } = req.arguments;
+          return { success: true, data: neighbours(this.context, { type, id }, { direction, linkTypes }) };
+        }
+        case 'ontology_reachable': {
+          const { type, id, maxDepth, direction, linkTypes } = req.arguments;
+          return { success: true, data: reachable(this.context, { type, id }, maxDepth ?? 2, { direction, linkTypes }) };
+        }
+        case 'ontology_find_paths': {
+          const { from, to, maxDepth, direction, linkTypes, maxPaths } = req.arguments;
+          if (!from || !to) throw new Error('from and to node refs are required');
+          return { success: true, data: findPaths(this.context, from, to, maxDepth ?? 3, { direction, linkTypes, maxPaths }) };
+        }
+        case 'ontology_aggregate_metric': {
+          const { metricName, groupBy, fn, filters } = req.arguments;
+          return { success: true, data: aggregateMetric(this.context, metricName, { groupBy, fn, filters }) };
         }
         default:
           return { success: false, error: `Unknown tool: ${req.tool}` };

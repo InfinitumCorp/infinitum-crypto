@@ -24,6 +24,16 @@ All committed actions append a deep-frozen `AuditLogEntry`. `currentHash` is SHA
 
 Persistence: `ctx.toSnapshot()` / `ctx.loadSnapshot(s)` and `ctx.saveToFile(path)` / `ctx.loadFromFile(path)` (atomic temp-file + rename, mode 0600, format `infinitum-ontology-snapshot/v1`). Only data persists (objects, links, lineage, audit log, schema versions); definitions with code (metrics, actions) are re-registered by the host before loading. Loading checks the format, schema versions against the registry, primary keys, required properties, link types and the audit chain, validates into a scratch context first, and leaves existing state untouched on any failure.
 
+## Query Engine (`src/ontology-query.ts`)
+All queries run against the stored objects and links of an `OntologyContext` and return copies.
+- `queryObjects(ctx, type, { filters, sortBy, sortDir, limit, offset })` returns `{ total, items }`. Filters are JSON-safe `{ property, op, value }` with ops `eq neq gt gte lt lte in contains prefix exists` (`contains` is case-insensitive; range ops only match values of the same JS type). Default sort is the primary key; `limit` is 0..1000 (default 100).
+- `neighbours(ctx, { type, id }, { direction: 'out'|'in'|'both', linkTypes })` returns typed one-hop neighbours with the link name and direction.
+- `reachable(ctx, start, maxDepth, opts)` does a cycle-safe BFS and returns each reachable node with its hop distance.
+- `findPaths(ctx, from, to, maxDepth, { maxPaths, ... })` returns simple paths (no repeated node), shortest first. `maxDepth` is 1..6 and `maxPaths` is 1..100.
+- `aggregateMetric(ctx, metric, { groupBy, fn, filters })` evaluates the metric's single canonical computation on every matching object, then groups by a property (`null` key for missing values) and reduces with `sum` (default), `avg`, `min`, `max` or `count`. A non-numeric metric value is an error, not a silent NaN.
+
+Agent tools in `OntologyApiServer.handleToolCall`: `ontology_query_objects`, `ontology_neighbours`, `ontology_reachable`, `ontology_find_paths`, `ontology_aggregate_metric` (plus the existing `ontology_get_object`, `ontology_search_objects`, `ontology_traverse`, `ontology_compute_metric`, `ontology_execute_action`, `ontology_get_impact`). Errors come back as `{ success: false, error }`.
+
 ## Usage
 Agents interact with the `OntologyContext` instance to register entities, compute metrics, or trigger governed actions.
 

@@ -31,3 +31,13 @@ Tracks upstream and downstream data transformations (e.g., `raw_txs` -> `cleaned
 - Role-Based Access Control (`policyCheck`) ensuring only authorized roles (e.g. `admin`) execute state mutations.
 - Dry-run / simulation support (`dryTest: true`) returning planned state without mutating storage.
 - Append-only hash-chained audit logging ensuring tamper-evident provenance.
+
+## 4. Agent & API Surface (`OntologyApiServer`)
+
+`OntologyApiServer` exposes a governed tool interface for AI agents and HTTP clients:
+- `ontology_get_object`: Retrieve typed object instances by primary key.
+- `ontology_search_objects`: Query objects matching property predicates.
+- `ontology_traverse`: Navigate link graph edges from start objects.
+- `ontology_compute_metric`: Evaluate governed metrics on target objects.
+- `ontology_execute_action`: Run declarative actions with policy enforcement, parameter validation, dry-run simulation, and audit logging.
+- `ontology_get_impact`: Perform lineage impact analysis.

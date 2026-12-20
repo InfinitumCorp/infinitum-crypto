@@ -51,6 +51,17 @@ export class OntologyApiServer {
           const impact = this.context.getImpact(upstreamId);
           return { success: true, data: impact };
         }
+        case 'ontology_field_impact': {
+          const { id, field, maxDepth } = req.arguments;
+          return {
+            success: true,
+            data: { hops: this.context.getFieldImpact(id, field, maxDepth ?? 32), summary: this.context.impactSummary(id, field) }
+          };
+        }
+        case 'ontology_upstream': {
+          const { id, field, maxDepth } = req.arguments;
+          return { success: true, data: this.context.getUpstream(id, field, maxDepth ?? 32) };
+        }
         case 'ontology_query_objects': {
           const { typeName, filters, sortBy, sortDir, limit, offset } = req.arguments;
           return { success: true, data: queryObjects(this.context, typeName, { filters, sortBy, sortDir, limit, offset }) };

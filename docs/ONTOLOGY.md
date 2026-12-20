@@ -11,6 +11,14 @@ The Databricks-style Ontology layer provides a semantic object and relationship 
 ## Lineage and Provenance
 Lineage edges track upstream sources to downstream consumers, allowing for automated impact analysis and auditability.
 
+Edges are `{ upstreamId, upstreamType, downstreamId, downstreamType, transformation, timestamp, upstreamField?, downstreamField? }`. The node kinds `source`, `transformation`, `metric`, `consumer` and `agent` have special meanings; any other type is an ontology object type or external dataset. When a field is omitted, the edge applies to the whole object.
+
+- `ctx.addLineage(edge)` validates ids, fields (they must be declared properties on `strict` object types) and the timestamp. It ignores exact duplicates and returns `false` for them. It rejects self-loops and any edge that would create a cycle, so lineage stays a DAG.
+- A metric that declares `inputs: ['balance']` records `<Type>.<field> -> metric:<name>` edges automatically when it is registered. Unknown input properties are rejected.
+- `ctx.getFieldImpact(id, field?, maxDepth=32)` returns downstream hops (`{ edge, depth }`) and follows only edges that cover the changed column. `ctx.getUpstream(id, field?)` returns provenance. `ctx.impactSummary(id, field?)` returns the distinct affected nodes with their affected fields (or `'all'`), plus the consumers and agents among them. `ctx.getImpact(id)` remains the object-level BFS.
+- Snapshot loads replay every lineage edge through `addLineage`, so a tampered cyclic or malformed lineage graph is rejected and leaves the existing state untouched.
+- Agent tools: `ontology_field_impact { id, field?, maxDepth? }` returns `{ hops, summary }`, and `ontology_upstream { id, field?, maxDepth? }` returns hops.
+
 ## Schema Validation, Versioning and Links
 
 - **Typed properties.** Every write (`putObject`, committed actions, and action dry-runs) is checked against the declared property types: `string`, `number` (finite), `boolean`, `timestamp` (epoch ms or ISO-8601), `address`. Optional properties may be absent or `null`. Types marked `strict: true` reject undeclared properties; other types are open. `validateObject()` checks a record without writing it.
@@ -32,7 +40,7 @@ All queries run against the stored objects and links of an `OntologyContext` and
 - `findPaths(ctx, from, to, maxDepth, { maxPaths, ... })` returns simple paths (no repeated node), shortest first. `maxDepth` is 1..6 and `maxPaths` is 1..100.
 - `aggregateMetric(ctx, metric, { groupBy, fn, filters })` evaluates the metric's single canonical computation on every matching object, then groups by a property (`null` key for missing values) and reduces with `sum` (default), `avg`, `min`, `max` or `count`. A non-numeric metric value is an error, not a silent NaN.
 
-Agent tools in `OntologyApiServer.handleToolCall`: `ontology_query_objects`, `ontology_neighbours`, `ontology_reachable`, `ontology_find_paths`, `ontology_aggregate_metric` (plus the existing `ontology_get_object`, `ontology_search_objects`, `ontology_traverse`, `ontology_compute_metric`, `ontology_execute_action`, `ontology_get_impact`). Errors come back as `{ success: false, error }`.
+Agent tools in `OntologyApiServer.handleToolCall`: `ontology_query_objects`, `ontology_neighbours`, `ontology_reachable`, `ontology_find_paths`, `ontology_aggregate_metric`, `ontology_field_impact`, `ontology_upstream` (plus the existing `ontology_get_object`, `ontology_search_objects`, `ontology_traverse`, `ontology_compute_metric`, `ontology_execute_action`, `ontology_get_impact`). Errors come back as `{ success: false, error }`.
 
 ## Usage
 Agents interact with the `OntologyContext` instance to register entities, compute metrics, or trigger governed actions.

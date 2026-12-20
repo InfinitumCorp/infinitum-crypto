@@ -35,6 +35,11 @@ export interface MetricDefinition {
   targetObjectType: string;
   computation: (obj: Record<string, any>, context: OntologyContext) => number | string;
   description?: string;
+  /**
+   * Properties of targetObjectType the canonical computation reads. When declared,
+   * registerMetric records field-level lineage edges `<Type>.<field> -> metric:<name>`.
+   */
+  inputs?: string[];
 }
 
 export interface ActionDefinition {
@@ -53,6 +58,36 @@ export interface LineageEdge {
   downstreamType: string;
   transformation: string;
   timestamp: number;
+  /** Column/property on the upstream node; omitted = whole object. */
+  upstreamField?: string;
+  /** Column/property on the downstream node; omitted = whole object. */
+  downstreamField?: string;
+}
+
+/** Lineage node kinds with special meaning; any other upstream/downstreamType is treated as an ontology object type or dataset. */
+export const LINEAGE_NODE_KINDS = ['source', 'transformation', 'metric', 'consumer', 'agent'] as const;
+
+export interface LineageNodeRef {
+  id: string;
+  field?: string;
+}
+
+export interface LineageHop {
+  edge: LineageEdge;
+  depth: number;
+}
+
+/** Field-level lineage edges implied by a metric's declared inputs: `<Type>.<field> -> metric:<name>`. Deterministic (timestamp 0) so they dedupe across reloads. */
+export function metricLineageEdges(def: MetricDefinition): LineageEdge[] {
+  return (def.inputs ?? []).map(field => ({
+    upstreamId: def.targetObjectType,
+    upstreamType: def.targetObjectType,
+    upstreamField: field,
+    downstreamId: `metric:${def.name}`,
+    downstreamType: 'metric',
+    transformation: `metric:${def.name}`,
+    timestamp: 0
+  }));
 }
 
 export interface AuditLogEntry {
@@ -238,6 +273,16 @@ export class OntologyContext {
     if (!this.objectTypes.has(def.targetObjectType)) {
       throw new Error(`Target object type ${def.targetObjectType} not registered`);
     }
+    if (def.inputs !== undefined) {
+      if (!Array.isArray(def.inputs)) throw new Error(`Metric ${def.name} inputs must be an array of property names`);
+      const props = this.objectTypes.get(def.targetObjectType)!.properties;
+      for (const f of def.inputs) {
+        if (typeof f !== 'string' || !props[f]) {
+          throw new Error(`Metric ${def.name} input ${String(f)} is not a property of ${def.targetObjectType}`);
+        }
+      }
+    }
+    for (const e of metricLineageEdges(def)) this.addLineage(e);
     this.metricDefinitions.set(def.name, def);
   }
 
@@ -332,8 +377,114 @@ export class OntologyContext {
     return true;
   }
 
-  addLineage(edge: LineageEdge): void {
-    this.lineageEdges.push(edge);
+  /**
+   * Record a lineage edge. Validates ids/types/fields/timestamp, ignores exact
+   * duplicates and rejects edges that would create a cycle at object level
+   * (lineage must stay a DAG so impact analysis terminates meaningfully).
+   * Returns false when the edge already existed.
+   */
+  addLineage(edge: LineageEdge): boolean {
+    if (!edge || typeof edge !== 'object') throw new Error('Invalid lineage edge');
+    for (const k of ['upstreamId', 'upstreamType', 'downstreamId', 'downstreamType', 'transformation'] as const) {
+      if (typeof edge[k] !== 'string' || edge[k].length === 0 || edge[k].length > 256) {
+        throw new Error(`Lineage edge ${k} must be a non-empty string (max 256 chars)`);
+      }
+    }
+    for (const k of ['upstreamField', 'downstreamField'] as const) {
+      if (edge[k] !== undefined && (typeof edge[k] !== 'string' || edge[k]!.length === 0 || edge[k]!.length > 128)) {
+        throw new Error(`Lineage edge ${k} must be a non-empty string (max 128 chars) when set`);
+      }
+    }
+    if (typeof edge.timestamp !== 'number' || !Number.isFinite(edge.timestamp) || edge.timestamp < 0) {
+      throw new Error('Lineage edge timestamp must be a non-negative finite number');
+    }
+    if (edge.upstreamId === edge.downstreamId) throw new Error(`Lineage self-loop on ${edge.upstreamId}`);
+    for (const field of [[edge.upstreamType, edge.upstreamField], [edge.downstreamType, edge.downstreamField]] as const) {
+      const def = this.objectTypes.get(field[0]);
+      if (def && field[1] !== undefined && def.strict && !def.properties[field[1]]) {
+        throw new Error(`Lineage field ${field[1]} is not a property of strict type ${field[0]}`);
+      }
+    }
+    const clean: LineageEdge = {
+      upstreamId: edge.upstreamId, upstreamType: edge.upstreamType,
+      downstreamId: edge.downstreamId, downstreamType: edge.downstreamType,
+      transformation: edge.transformation, timestamp: edge.timestamp,
+      ...(edge.upstreamField !== undefined ? { upstreamField: edge.upstreamField } : {}),
+      ...(edge.downstreamField !== undefined ? { downstreamField: edge.downstreamField } : {})
+    };
+    const dup = this.lineageEdges.some(e => e.upstreamId === clean.upstreamId && e.downstreamId === clean.downstreamId &&
+      e.upstreamField === clean.upstreamField && e.downstreamField === clean.downstreamField && e.transformation === clean.transformation);
+    if (dup) return false;
+    // Cycle check: is upstreamId reachable from downstreamId already?
+    const seen = new Set<string>([clean.downstreamId]);
+    const queue = [clean.downstreamId];
+    while (queue.length) {
+      const cur = queue.shift()!;
+      if (cur === clean.upstreamId) throw new Error(`Lineage edge ${clean.upstreamId} -> ${clean.downstreamId} would create a cycle`);
+      for (const e of this.lineageEdges) {
+        if (e.upstreamId === cur && !seen.has(e.downstreamId)) { seen.add(e.downstreamId); queue.push(e.downstreamId); }
+      }
+    }
+    this.lineageEdges.push(clean);
+    return true;
+  }
+
+  /**
+   * Field-level downstream impact. Starting from `id` (optionally a single `field`),
+   * follows edges whose upstream side covers that field: an edge with no
+   * upstreamField covers every field, and an edge with no downstreamField marks
+   * the whole downstream object as affected. Returns each traversed edge with depth.
+   */
+  getFieldImpact(id: string, field?: string, maxDepth = 32): LineageHop[] {
+    return this.walkLineage({ id, field }, 'down', maxDepth);
+  }
+
+  /** Field-level upstream provenance: everything `id`/`field` was derived from. */
+  getUpstream(id: string, field?: string, maxDepth = 32): LineageHop[] {
+    return this.walkLineage({ id, field }, 'up', maxDepth);
+  }
+
+  /** Distinct downstream nodes affected by a change to `id`/`field`, grouped with affected fields, plus the consumers/agents among them. */
+  impactSummary(id: string, field?: string): { nodes: { id: string; type: string; fields: string[] | 'all' }[]; consumers: string[] } {
+    const byId = new Map<string, { id: string; type: string; fields: Set<string> | 'all' }>();
+    for (const { edge } of this.getFieldImpact(id, field)) {
+      let n = byId.get(edge.downstreamId);
+      if (!n) { n = { id: edge.downstreamId, type: edge.downstreamType, fields: new Set() }; byId.set(edge.downstreamId, n); }
+      if (edge.downstreamField === undefined) n.fields = 'all';
+      else if (n.fields !== 'all') n.fields.add(edge.downstreamField);
+    }
+    const nodes = [...byId.values()].map(n => ({ id: n.id, type: n.type, fields: n.fields === 'all' ? 'all' as const : [...n.fields].sort() }));
+    const consumers = nodes.filter(n => n.type === 'consumer' || n.type === 'agent').map(n => n.id);
+    return { nodes, consumers };
+  }
+
+  private walkLineage(start: LineageNodeRef, dir: 'up' | 'down', maxDepth: number): LineageHop[] {
+    if (typeof start.id !== 'string' || !start.id) throw new Error('Lineage node id is required');
+    if (!Number.isInteger(maxDepth) || maxDepth < 1 || maxDepth > 64) throw new Error('maxDepth must be an integer in 1..64');
+    const key = (n: LineageNodeRef) => `${n.id}\u0000${n.field ?? '*'}`;
+    const visitedNodes = new Set<string>([key(start)]);
+    const emitted = new Set<LineageEdge>();
+    const out: LineageHop[] = [];
+    let frontier: LineageNodeRef[] = [start];
+    for (let depth = 1; depth <= maxDepth && frontier.length; depth++) {
+      const next: LineageNodeRef[] = [];
+      for (const node of frontier) {
+        for (const e of this.lineageEdges) {
+          const nearId = dir === 'down' ? e.upstreamId : e.downstreamId;
+          const nearField = dir === 'down' ? e.upstreamField : e.downstreamField;
+          if (nearId !== node.id) continue;
+          // Whole-object node matches all edges; a field node matches edges on that field or whole-object edges.
+          if (node.field !== undefined && nearField !== undefined && nearField !== node.field) continue;
+          if (!emitted.has(e)) { emitted.add(e); out.push({ edge: e, depth }); }
+          const far: LineageNodeRef = dir === 'down'
+            ? { id: e.downstreamId, field: e.downstreamField }
+            : { id: e.upstreamId, field: e.upstreamField };
+          if (!visitedNodes.has(key(far))) { visitedNodes.add(key(far)); next.push(far); }
+        }
+      }
+      frontier = next;
+    }
+    return out;
   }
 
   getImpact(upstreamId: string): LineageEdge[] {
@@ -517,7 +668,10 @@ export class OntologyContext {
 
     this.objects = scratch.objects;
     this.links = scratch.links;
-    this.lineageEdges = (snapshot.lineageEdges ?? []).map(e => ({ ...e }));
+    for (const e of snapshot.lineageEdges ?? []) scratch.addLineage(e);
+    for (const m of this.metricDefinitions.values()) for (const e of metricLineageEdges(m)) scratch.addLineage(e);
+
+    this.lineageEdges = scratch.lineageEdges;
     this.auditLog = (snapshot.auditLog ?? []).map(e => deepFreeze(JSON.parse(JSON.stringify(e))));
   }
 

@@ -42,6 +42,17 @@ All queries run against the stored objects and links of an `OntologyContext` and
 
 Agent tools in `OntologyApiServer.handleToolCall`: `ontology_query_objects`, `ontology_neighbours`, `ontology_reachable`, `ontology_find_paths`, `ontology_aggregate_metric`, `ontology_field_impact`, `ontology_upstream` (plus the existing `ontology_get_object`, `ontology_search_objects`, `ontology_traverse`, `ontology_compute_metric`, `ontology_execute_action`, `ontology_get_impact`). Errors come back as `{ success: false, error }`.
 
+## Row- and Column-Level Policies (`src/ontology-policy.ts`)
+`PolicyEngine` adds declarative RBAC/ABAC access policies. Each `AccessPolicy` has a `name`, an `objectType`, `roles` (`'*'` = any caller), optional `rowFilters` (query-engine filters), `rowMatchAttributes` (ABAC: object property -> caller attribute, e.g. `{ tenant: 'tenant' }`), `hiddenColumns` and `actions` (action names or `'*'`; omit for read-only). Callers are `Principal`s: `{ roles, attributes? }`.
+
+- **Opt-in, then default-deny.** A type with no policies is open, as before. Once it has one, a row is visible only when some applicable policy *grants* it (role matches, every row filter matches, every ABAC attribute equals). A missing attribute never matches.
+- **Columns.** A column on a row is shown when at least one granting policy does not hide it. The primary key cannot be hidden. Stored data is never modified.
+- **No oracles.** Filters, sorting and `groupBy` run on the redacted row, so hidden columns can't be probed. Neighbours, reachability and paths skip invisible nodes.
+- **Actions.** `engine.install()` sets `context.accessGuard`, so `executeAction` checks every action, dry-run included. A granting policy must list the action. Every changed column must be writable (not hidden) under such a policy, and the planned row must still be granted afterwards, so a caller cannot move a row out of their own scope. Denied actions throw `PolicyDeniedError` and write no audit entry.
+- **Metrics.** On a governed type, a metric runs only if no `inputs` it declares is hidden by any policy that applies to the caller. A metric that declares no inputs is denied whenever the caller has hidden columns. Aggregations count visible rows only.
+- **Agent surface.** `OntologyApiServer(context, policies?)` uses the given engine or the one installed on the context. It applies views to `ontology_get_object`, `ontology_search_objects`, `ontology_traverse`, `ontology_query_objects`, `ontology_neighbours`, `ontology_reachable` and `ontology_find_paths`, and authorizes `ontology_compute_metric` and `ontology_aggregate_metric`. `ontology_list_policies` lists the registered policies.
+- Policies are configuration, not data: register them at startup after types and actions. Snapshots do not store them.
+
 ## Usage
 Agents interact with the `OntologyContext` instance to register entities, compute metrics, or trigger governed actions.
 

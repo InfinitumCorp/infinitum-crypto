@@ -51,6 +51,21 @@ export interface ActionDefinition {
   execute: (obj: Record<string, any>, params: Record<string, any>, context: OntologyContext) => Record<string, any>;
 }
 
+/** Caller identity for policy checks; attributes feed ABAC row predicates. */
+export interface Principal {
+  roles: string[];
+  attributes?: Record<string, string | number | boolean>;
+}
+
+/**
+ * Row/column access guard consulted by executeAction (see ontology-policy.ts
+ * PolicyEngine). Methods throw on denial.
+ */
+export interface OntologyAccessGuard {
+  authorizeAction(user: Principal, actionName: string, typeName: string, obj: Record<string, any>): void;
+  authorizeWrite(user: Principal, actionName: string, typeName: string, before: Record<string, any>, after: Record<string, any>): void;
+}
+
 export interface LineageEdge {
   upstreamId: string;
   upstreamType: string;
@@ -211,6 +226,8 @@ export class OntologyContext {
   auditLog: AuditLogEntry[] = [];
   /** Append-only record of object type schema version bumps. */
   schemaHistory: SchemaVersionRecord[] = [];
+  /** Optional row/column policy guard enforced on every action (dry-run included). */
+  accessGuard?: OntologyAccessGuard;
 
   registerObjectType(def: ObjectTypeDefinition): void {
     if (!def || !def.name || !def.primaryKey) {
@@ -523,7 +540,7 @@ export class OntologyContext {
     actionName: string,
     targetId: string,
     params: Record<string, any>,
-    user: { roles: string[] },
+    user: Principal,
     dryRun: boolean = false
   ): { result?: Record<string, any>; plannedState?: Record<string, any>; auditEntry?: AuditLogEntry } {
     const action = this.actionDefinitions.get(actionName);
@@ -539,6 +556,9 @@ export class OntologyContext {
     if (action.policyCheck && !action.policyCheck(user, obj, params)) {
       throw new Error(`Policy check failed for action ${actionName} by user with roles [${user.roles.join(', ')}]`);
     }
+
+    // Row-level policy: the caller must see this row and be granted the action on it.
+    this.accessGuard?.authorizeAction(user, actionName, action.targetObjectType, obj);
 
     // Preconditions
     if (action.preconditions && !action.preconditions(obj, params, this)) {
@@ -564,6 +584,8 @@ export class OntologyContext {
       throw new Error(`Action ${actionName} may not change primary key ${pkName}`);
     }
     this.validateObject(action.targetObjectType, plannedState);
+    // Column-level policy: only columns the caller may write can change, and the row must stay in scope.
+    this.accessGuard?.authorizeWrite(user, actionName, action.targetObjectType, obj, plannedState);
 
     if (dryRun) {
       return { plannedState };

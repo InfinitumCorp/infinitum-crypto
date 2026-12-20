@@ -18,6 +18,8 @@ export interface ObjectTypeDefinition {
   version: number;
   metadata?: Record<string, string>;
   deprecated?: boolean;
+  /** When true, writes may only contain declared properties. Default false (open schema). */
+  strict?: boolean;
 }
 
 export interface LinkTypeDefinition {
@@ -62,6 +64,46 @@ export interface AuditLogEntry {
   previousHash: string;
   currentHash: string;
   payload: Record<string, any>;
+}
+
+export const PROPERTY_TYPES: readonly PropertyType[] = ['string', 'number', 'boolean', 'address', 'timestamp'];
+
+/** A 32-byte hex blob (optionally 0x-prefixed) is the shape of a raw private key, not a public address. */
+const PRIVATE_KEY_SHAPE = /^(0x)?[0-9a-fA-F]{64}$/;
+
+/**
+ * Check one value against a declared property type. Returns an error message or
+ * undefined when valid. `address` accepts public addresses only: non-empty, no
+ * whitespace (rules out seed phrases), at most 128 chars, and never a 64-hex
+ * private-key-shaped string.
+ */
+export function checkPropertyValue(type: PropertyType, value: unknown): string | undefined {
+  switch (type) {
+    case 'string':
+      return typeof value === 'string' ? undefined : `expected string, got ${typeof value}`;
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value) ? undefined : `expected finite number, got ${typeof value === 'number' ? String(value) : typeof value}`;
+    case 'boolean':
+      return typeof value === 'boolean' ? undefined : `expected boolean, got ${typeof value}`;
+    case 'address':
+      if (typeof value !== 'string' || value.length === 0) return 'expected non-empty address string';
+      if (value.length > 128 || /\s/.test(value)) return 'address must be a single token of at most 128 characters (seed phrases are never accepted)';
+      if (PRIVATE_KEY_SHAPE.test(value)) return 'value looks like a private key; only public addresses are accepted';
+      return undefined;
+    case 'timestamp':
+      if (typeof value === 'number') return Number.isFinite(value) && value >= 0 ? undefined : 'expected non-negative epoch milliseconds';
+      if (typeof value === 'string' && !Number.isNaN(Date.parse(value))) return undefined;
+      return 'expected epoch milliseconds or an ISO-8601 date string';
+    default:
+      return `unknown property type ${String(type)}`;
+  }
+}
+
+export interface SchemaVersionRecord {
+  objectType: string;
+  fromVersion: number;
+  toVersion: number;
+  timestamp: number;
 }
 
 export const GENESIS_HASH = '0'.repeat(64);
@@ -132,10 +174,43 @@ export class OntologyContext {
   links = new Array<{ linkTypeName: string; sourceId: string; targetId: string }>();
   lineageEdges = new Array<LineageEdge>();
   auditLog: AuditLogEntry[] = [];
+  /** Append-only record of object type schema version bumps. */
+  schemaHistory: SchemaVersionRecord[] = [];
 
   registerObjectType(def: ObjectTypeDefinition): void {
     if (!def || !def.name || !def.primaryKey) {
       throw new Error('Invalid object type definition');
+    }
+    if (!Number.isInteger(def.version) || def.version < 1) {
+      throw new Error(`Object type ${def.name}: version must be a positive integer`);
+    }
+    for (const [key, prop] of Object.entries(def.properties ?? {})) {
+      if (!prop || prop.name !== key) throw new Error(`Object type ${def.name}: property key ${key} must match its definition name`);
+      if (!PROPERTY_TYPES.includes(prop.type)) throw new Error(`Object type ${def.name}: property ${key} has unknown type ${String(prop.type)}`);
+    }
+    const pkProp = def.properties?.[def.primaryKey];
+    if (!pkProp) throw new Error(`Object type ${def.name}: primary key ${def.primaryKey} must be a declared property`);
+    if (pkProp.type === 'boolean') throw new Error(`Object type ${def.name}: primary key cannot be boolean`);
+
+    const existing = this.objectTypes.get(def.name);
+    if (existing) {
+      if (def.version < existing.version) {
+        throw new Error(`Object type ${def.name}: version ${def.version} is older than registered v${existing.version}`);
+      }
+      if (def.version === existing.version) {
+        if (canonicalJson(def) !== canonicalJson(existing)) {
+          throw new Error(`Object type ${def.name}: definition changed without a version bump (still v${def.version})`);
+        }
+        return;
+      }
+      // Version bump: every stored object must still satisfy the new schema.
+      for (const obj of this.objects.get(def.name)?.values() ?? []) {
+        const err = this.objectErrors(def, obj);
+        if (err) throw new Error(`Object type ${def.name} v${def.version} rejects existing data: ${err}`);
+      }
+      this.schemaHistory.push(Object.freeze({
+        objectType: def.name, fromVersion: existing.version, toVersion: def.version, timestamp: Date.now()
+      }));
     }
     this.objectTypes.set(def.name, def);
     if (!this.objects.has(def.name)) {
@@ -176,22 +251,44 @@ export class OntologyContext {
     this.actionDefinitions.set(def.name, def);
   }
 
-  putObject(typeName: string, obj: Record<string, any>): void {
-    const typeDef = this.objectTypes.get(typeName);
-    if (!typeDef) {
-      throw new Error(`Object type ${typeName} not registered`);
-    }
+  /** First schema violation of obj against def, or undefined when it conforms. */
+  private objectErrors(typeDef: ObjectTypeDefinition, obj: Record<string, any>): string | undefined {
+    if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return 'object must be a plain record';
     const pk = obj[typeDef.primaryKey];
     if (pk === undefined || pk === null) {
-      throw new Error(`Primary key ${typeDef.primaryKey} missing for object of type ${typeName}`);
+      return `Primary key ${typeDef.primaryKey} missing for object of type ${typeDef.name}`;
     }
-
-    // Validate properties
     for (const [propName, propDef] of Object.entries(typeDef.properties)) {
-      if (propDef.required && obj[propName] === undefined) {
-        throw new Error(`Required property ${propName} missing for object type ${typeName}`);
+      const v = obj[propName];
+      if (v === undefined || v === null) {
+        if (propDef.required || propName === typeDef.primaryKey) {
+          return `Required property ${propName} missing for object type ${typeDef.name}`;
+        }
+        continue;
+      }
+      const err = checkPropertyValue(propDef.type, v);
+      if (err) return `Property ${propName} of ${typeDef.name}: ${err}`;
+    }
+    if (typeDef.strict) {
+      for (const k of Object.keys(obj)) {
+        if (!(k in typeDef.properties)) return `Property ${k} is not declared on strict object type ${typeDef.name}`;
       }
     }
+    return undefined;
+  }
+
+  /** Validate obj against its registered type without writing it. */
+  validateObject(typeName: string, obj: Record<string, any>): void {
+    const typeDef = this.objectTypes.get(typeName);
+    if (!typeDef) throw new Error(`Object type ${typeName} not registered`);
+    const err = this.objectErrors(typeDef, obj);
+    if (err) throw new Error(err);
+  }
+
+  putObject(typeName: string, obj: Record<string, any>): void {
+    this.validateObject(typeName, obj);
+    const typeDef = this.objectTypes.get(typeName)!;
+    const pk = obj[typeDef.primaryKey];
 
     const typeMap = this.objects.get(typeName)!;
     typeMap.set(String(pk), { ...obj });
@@ -201,12 +298,38 @@ export class OntologyContext {
     return this.objects.get(typeName)?.get(String(pk));
   }
 
-  addLink(linkTypeName: string, sourceId: string, targetId: string): void {
+  /**
+   * Add a typed link. Both endpoints must exist as objects of the link type's
+   * source/target types, and cardinality is enforced:
+   *  - one-to-one:  a source has at most one target and a target at most one source
+   *  - one-to-many: a target has at most one source
+   *  - many-to-one: a source has at most one target
+   * Re-adding an identical link is a no-op and returns false.
+   */
+  addLink(linkTypeName: string, sourceId: string, targetId: string): boolean {
     const linkDef = this.linkTypes.get(linkTypeName);
     if (!linkDef) {
       throw new Error(`Link type ${linkTypeName} not registered`);
     }
+    sourceId = String(sourceId);
+    targetId = String(targetId);
+    if (!this.getObject(linkDef.sourceType, sourceId)) {
+      throw new Error(`Link ${linkTypeName}: source ${linkDef.sourceType} ${sourceId} not found`);
+    }
+    if (!this.getObject(linkDef.targetType, targetId)) {
+      throw new Error(`Link ${linkTypeName}: target ${linkDef.targetType} ${targetId} not found`);
+    }
+    const sameType = this.links.filter(l => l.linkTypeName === linkTypeName);
+    if (sameType.some(l => l.sourceId === sourceId && l.targetId === targetId)) return false;
+    const c = linkDef.cardinality;
+    if ((c === 'one-to-one' || c === 'many-to-one') && sameType.some(l => l.sourceId === sourceId)) {
+      throw new Error(`Link ${linkTypeName} (${c}): source ${sourceId} already has a target`);
+    }
+    if ((c === 'one-to-one' || c === 'one-to-many') && sameType.some(l => l.targetId === targetId)) {
+      throw new Error(`Link ${linkTypeName} (${c}): target ${targetId} already has a source`);
+    }
     this.links.push({ linkTypeName, sourceId, targetId });
+    return true;
   }
 
   addLineage(edge: LineageEdge): void {
@@ -277,12 +400,19 @@ export class OntologyContext {
       if (val === undefined) {
         throw new Error(`Missing parameter ${pName} for action ${actionName}`);
       }
-      if (typeof val !== expectedType && expectedType !== 'address') {
-        throw new Error(`Parameter ${pName} expected type ${expectedType}, got ${typeof val}`);
+      const err = checkPropertyValue(expectedType, val);
+      if (err) {
+        throw new Error(`Parameter ${pName} expected type ${expectedType}, got ${typeof val}: ${err}`);
       }
     }
 
-    const plannedState = action.execute(obj, params, this);
+    const plannedState = action.execute({ ...obj }, params, this);
+    // The planned state must still be the same object and satisfy its schema, even in dry-run.
+    const pkName = this.objectTypes.get(action.targetObjectType)!.primaryKey;
+    if (String(plannedState?.[pkName]) !== String(targetId)) {
+      throw new Error(`Action ${actionName} may not change primary key ${pkName}`);
+    }
+    this.validateObject(action.targetObjectType, plannedState);
 
     if (dryRun) {
       return { plannedState };
@@ -323,15 +453,13 @@ export class OntologyContext {
   }
 
   traverse(startId: string, linkTypeName: string): Record<string, any>[] {
-    const matchedLinks = this.links.filter(l => l.linkTypeName === linkTypeName && l.sourceId === startId);
+    const linkDef = this.linkTypes.get(linkTypeName);
+    if (!linkDef) return [];
     const results: Record<string, any>[] = [];
-    for (const link of matchedLinks) {
-      // Find which target type matches
-      for (const [typeName, typeMap] of this.objects.entries()) {
-        if (typeMap.has(link.targetId)) {
-          results.push(typeMap.get(link.targetId)!);
-        }
-      }
+    for (const link of this.links) {
+      if (link.linkTypeName !== linkTypeName || link.sourceId !== String(startId)) continue;
+      const target = this.getObject(linkDef.targetType, link.targetId);
+      if (target) results.push(target);
     }
     return results;
   }

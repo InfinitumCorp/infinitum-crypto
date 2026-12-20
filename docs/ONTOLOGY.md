@@ -11,6 +11,14 @@ The Databricks-style Ontology layer provides a semantic object and relationship 
 ## Lineage and Provenance
 Lineage edges track upstream sources to downstream consumers, allowing for automated impact analysis and auditability.
 
+## Schema Validation, Versioning and Links
+
+- **Typed properties.** Every write (`putObject`, committed actions, and action dry-runs) is checked against the declared property types: `string`, `number` (finite), `boolean`, `timestamp` (epoch ms or ISO-8601), `address`. Optional properties may be absent or `null`. Types marked `strict: true` reject undeclared properties; other types are open. `validateObject()` checks a record without writing it.
+- **Public addresses only.** `address` values must be a single token of at most 128 characters. Strings with whitespace (seed phrases) and 64-hex strings shaped like private keys are rejected.
+- **Registry checks.** The primary key must be a declared, non-boolean property, property keys must match their names, and `version` must be a positive integer. Registering the same definition again does nothing. Changing a definition without raising `version` is an error, and so is registering an older version. A version bump is applied only if every stored object still validates. Each bump is added as a frozen `{objectType, fromVersion, toVersion, timestamp}` record to `schemaHistory`.
+- **Links.** `addLink` requires both endpoints to exist as objects of the link's `sourceType`/`targetType` and enforces cardinality: `one-to-one` (one target per source and one source per target), `many-to-one` (one target per source), `one-to-many` (one source per target), and `many-to-many`. Adding the same link again is a no-op and returns `false`. `traverse` looks up targets only in the link's target type.
+- **Actions.** Parameters use the same type checks. An action may not change the target's primary key.
+
 ## Audit and Persistence
 All committed actions append a deep-frozen `AuditLogEntry`. `currentHash` is SHA-256 over the canonical JSON (keys sorted) of every other field, and `previousHash` links to the prior entry (genesis = 64 zeros). `verifyAuditChain(log)` recomputes the chain and reports the first tampered, reordered or truncated entry. Dry runs never write audit entries.
 

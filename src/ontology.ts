@@ -1,5 +1,3 @@
-import assert from 'node:assert';
-
 export type PropertyType = 'string' | 'number' | 'boolean' | 'address' | 'timestamp';
 
 export interface PropertyDefinition {
@@ -22,7 +20,7 @@ export interface LinkTypeDefinition {
   name: string;
   sourceType: string;
   targetType: string;
-  cardinality: 'one-to-one' | 'one-to-many' | 'many-to-many';
+  cardinality: 'one-to-one' | 'one-to-many' | 'many-to-many' | 'many-to-one';
   description?: string;
 }
 
@@ -74,7 +72,9 @@ export class OntologyContext {
   auditLog: AuditLogEntry[] = [];
 
   registerObjectType(def: ObjectTypeDefinition): void {
-    assert(def && def.name && def.primaryKey, 'Invalid object type definition');
+    if (!def || !def.name || !def.primaryKey) {
+      throw new Error('Invalid object type definition');
+    }
     this.objectTypes.set(def.name, def);
     if (!this.objects.has(def.name)) {
       this.objects.set(def.name, new Map());
@@ -82,29 +82,47 @@ export class OntologyContext {
   }
 
   registerLinkType(def: LinkTypeDefinition): void {
-    assert(def && def.name && def.sourceType && def.targetType, 'Invalid link type definition');
-    assert(this.objectTypes.has(def.sourceType), `Source type ${def.sourceType} not registered`);
-    assert(this.objectTypes.has(def.targetType), `Target type ${def.targetType} not registered`);
+    if (!def || !def.name || !def.sourceType || !def.targetType) {
+      throw new Error('Invalid link type definition');
+    }
+    if (!this.objectTypes.has(def.sourceType)) {
+      throw new Error(`Source type ${def.sourceType} not registered`);
+    }
+    if (!this.objectTypes.has(def.targetType)) {
+      throw new Error(`Target type ${def.targetType} not registered`);
+    }
     this.linkTypes.set(def.name, def);
   }
 
   registerMetric(def: MetricDefinition): void {
-    assert(def && def.name && def.targetObjectType, 'Invalid metric definition');
-    assert(this.objectTypes.has(def.targetObjectType), `Target object type ${def.targetObjectType} not registered`);
+    if (!def || !def.name || !def.targetObjectType) {
+      throw new Error('Invalid metric definition');
+    }
+    if (!this.objectTypes.has(def.targetObjectType)) {
+      throw new Error(`Target object type ${def.targetObjectType} not registered`);
+    }
     this.metricDefinitions.set(def.name, def);
   }
 
   registerAction(def: ActionDefinition): void {
-    assert(def && def.name && def.targetObjectType, 'Invalid action definition');
-    assert(this.objectTypes.has(def.targetObjectType), `Target object type ${def.targetObjectType} not registered`);
+    if (!def || !def.name || !def.targetObjectType) {
+      throw new Error('Invalid action definition');
+    }
+    if (!this.objectTypes.has(def.targetObjectType)) {
+      throw new Error(`Target object type ${def.targetObjectType} not registered`);
+    }
     this.actionDefinitions.set(def.name, def);
   }
 
   putObject(typeName: string, obj: Record<string, any>): void {
     const typeDef = this.objectTypes.get(typeName);
-    assert(typeDef, `Object type ${typeName} not registered`);
+    if (!typeDef) {
+      throw new Error(`Object type ${typeName} not registered`);
+    }
     const pk = obj[typeDef.primaryKey];
-    assert(pk !== undefined && pk !== null, `Primary key ${typeDef.primaryKey} missing for object of type ${typeName}`);
+    if (pk === undefined || pk === null) {
+      throw new Error(`Primary key ${typeDef.primaryKey} missing for object of type ${typeName}`);
+    }
 
     // Validate properties
     for (const [propName, propDef] of Object.entries(typeDef.properties)) {
@@ -123,7 +141,9 @@ export class OntologyContext {
 
   addLink(linkTypeName: string, sourceId: string, targetId: string): void {
     const linkDef = this.linkTypes.get(linkTypeName);
-    assert(linkDef, `Link type ${linkTypeName} not registered`);
+    if (!linkDef) {
+      throw new Error(`Link type ${linkTypeName} not registered`);
+    }
     this.links.push({ linkTypeName, sourceId, targetId });
   }
 
@@ -153,9 +173,13 @@ export class OntologyContext {
 
   computeMetric(metricName: string, objectId: string): number | string {
     const metric = this.metricDefinitions.get(metricName);
-    assert(metric, `Metric ${metricName} not registered`);
+    if (!metric) {
+      throw new Error(`Metric ${metricName} not registered`);
+    }
     const obj = this.getObject(metric.targetObjectType, objectId);
-    assert(obj, `Object ${objectId} of type ${metric.targetObjectType} not found`);
+    if (!obj) {
+      throw new Error(`Object ${objectId} of type ${metric.targetObjectType} not found`);
+    }
     return metric.computation(obj, this);
   }
 
@@ -167,9 +191,13 @@ export class OntologyContext {
     dryRun: boolean = false
   ): { result?: Record<string, any>; plannedState?: Record<string, any>; auditEntry?: AuditLogEntry } {
     const action = this.actionDefinitions.get(actionName);
-    assert(action, `Action ${actionName} not registered`);
+    if (!action) {
+      throw new Error(`Action ${actionName} not registered`);
+    }
     const obj = this.getObject(action.targetObjectType, targetId);
-    assert(obj, `Target object ${targetId} not found for action ${actionName}`);
+    if (!obj) {
+      throw new Error(`Target object ${targetId} not found for action ${actionName}`);
+    }
 
     // Policy check
     if (action.policyCheck && !action.policyCheck(user, obj, params)) {

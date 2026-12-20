@@ -1,33 +1,33 @@
-# Infinitum-Crypto Databricks-style Ontology
+# Databricks-Style Unity Ontology & Governance Layer (`docs/ONTOLOGY.md`)
 
-The **Infinitum Ontology Layer** provides a Databricks-style Unity Ontology implementation in native TypeScript/Node, connecting all domain data, lineage, metrics, governance policies, and AI agent action bindings.
+Infinitum-Crypto incorporates a production-grade, Databricks Unity-style Ontology layer for structured crypto-economic domain modeling, governance, lineage tracking, metric aggregation, policy checks, and AI agent integration.
 
-## Architecture
+## 1. Core Architecture
 
-1. **Semantic Object and Relationship Layer (Unity Catalog Style)**:
-   - Typed Object Types with primary keys, required/optional properties, versioning, and metadata.
-   - Typed Link Types defining valid source and target types with cardinality constraints (`one-to-one`, `one-to-many`, `many-to-many`).
-   - Governed Metric Definitions with single canonical computations.
+### Object Types & Primary Keys
+Every entity in the ontology belongs to a registered `ObjectTypeDefinition` which defines its schema version, required properties, and primary key:
+- **Wallet**: Public addresses (`address`), risk score, optional label. (Private keys and seed phrases are strictly prohibited).
+- **Asset**: Symbols (`symbol`), name, decimals.
+- **Transaction**: Hashes (`txHash`), from/to addresses, value.
+- **Chain**: Chain ID (`chainId`), name.
+- **Contract**: Contract address (`contractAddress`), name.
+- **Portfolio**: Portfolio ID (`portfolioId`), owner address, total USD value.
 
-2. **Lineage and Provenance Graph**:
-   - Field and object-level lineage tracking (`LineageEdge`).
-   - Full impact analysis (`getImpact`) to trace downstream data consumers and agent dependencies.
+### Link Types
+Typed directional and many-to-many relationships connecting object instances:
+- `Wallet-holds-Asset` (Many-to-Many)
+- `Transaction-to-Wallet` (Many-to-One)
 
-3. **Governed Action Types & Agent Bindings**:
-   - Declarative actions with parameter type validation.
-   - Role-Based Access Control (RBAC) and attribute-based security policies.
-   - Dry-run / simulation capabilities returning planned changes without state mutation.
-   - Immutable, hash-chained audit logging (`AuditLogEntry`).
+### Governed Metrics
+Declarative KPIs and derived attributes with canonical computations:
+- `portfolio_value`: Direct evaluation of portfolio USD valuation.
+- `transaction_count`: Graph aggregation of matching transaction volume across addresses.
 
-4. **Query & Indexing Engine**:
-   - Filtered search over objects.
-   - Multi-hop link traversal.
-   - Governed metric aggregation.
+## 2. Lineage & Provenance Graph
+Tracks upstream and downstream data transformations (e.g., `raw_txs` -> `cleaned_txs` -> `wallet_features` -> `risk_model`), supporting instant downstream impact analysis.
 
-## Product Domain Seed
-
-The ontology is seeded with real blockchain and crypto domain models:
-- **Objects**: Wallet (public addresses only; never private keys/seed phrases), Asset, Transaction, Chain, Contract, Portfolio.
-- **Links**: `Wallet-holds-Asset`, `Transaction-to-Wallet`, etc.
-- **Metrics**: `portfolio_value`, `transaction_count`.
-- **Actions**: `label_wallet`, `track_asset`.
+## 3. Governed Actions, RBAC/ABAC Policies & Audit Logs
+- Declarative `ActionDefinition` bindings with parameter validation.
+- Role-Based Access Control (`policyCheck`) ensuring only authorized roles (e.g. `admin`) execute state mutations.
+- Dry-run / simulation support (`dryTest: true`) returning planned state without mutating storage.
+- Append-only hash-chained audit logging ensuring tamper-evident provenance.

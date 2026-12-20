@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+
 export type PropertyType = 'string' | 'number' | 'boolean' | 'address' | 'timestamp';
 
 export interface PropertyDefinition {
@@ -58,6 +62,64 @@ export interface AuditLogEntry {
   previousHash: string;
   currentHash: string;
   payload: Record<string, any>;
+}
+
+export const GENESIS_HASH = '0'.repeat(64);
+export const ONTOLOGY_SNAPSHOT_FORMAT = 'infinitum-ontology-snapshot/v1';
+
+/** Deterministic JSON: object keys sorted recursively so hashes are stable. */
+export function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') {
+    if (typeof value === 'number' && !Number.isFinite(value)) throw new Error('Non-finite number is not serialisable');
+    return JSON.stringify(value) ?? 'null';
+  }
+  if (Array.isArray(value)) return '[' + value.map(canonicalJson).join(',') + ']';
+  const keys = Object.keys(value as Record<string, unknown>).filter(k => (value as any)[k] !== undefined).sort();
+  return '{' + keys.map(k => JSON.stringify(k) + ':' + canonicalJson((value as any)[k])).join(',') + '}';
+}
+
+/** SHA-256 over every audit field except currentHash, chained via previousHash. */
+export function hashAuditEntry(entry: Omit<AuditLogEntry, 'currentHash'>): string {
+  const { id, timestamp, actionName, targetId, user, previousHash, payload } = entry;
+  return createHash('sha256')
+    .update(canonicalJson({ id, timestamp, actionName, targetId, user, previousHash, payload }))
+    .digest('hex');
+}
+
+function deepFreeze<T>(v: T): T {
+  if (v && typeof v === 'object' && !Object.isFrozen(v)) {
+    Object.freeze(v);
+    for (const k of Object.keys(v as object)) deepFreeze((v as any)[k]);
+  }
+  return v;
+}
+
+export interface AuditVerification {
+  valid: boolean;
+  brokenAt?: number;
+  reason?: string;
+}
+
+/** Recompute the hash chain; reports the first tampered, reordered or truncated-from-the-front entry. */
+export function verifyAuditChain(log: readonly AuditLogEntry[]): AuditVerification {
+  let prev = GENESIS_HASH;
+  for (let i = 0; i < log.length; i++) {
+    const e = log[i];
+    if (e.previousHash !== prev) return { valid: false, brokenAt: i, reason: 'previousHash does not link to prior entry' };
+    if (hashAuditEntry(e) !== e.currentHash) return { valid: false, brokenAt: i, reason: 'currentHash does not match entry content' };
+    prev = e.currentHash;
+  }
+  return { valid: true };
+}
+
+/** Serialisable ontology state. Definitions carry code (metrics/actions) and are re-registered by the host; only data persists. */
+export interface OntologySnapshot {
+  format: typeof ONTOLOGY_SNAPSHOT_FORMAT;
+  schemaVersions: Record<string, number>;
+  objects: Record<string, Record<string, Record<string, any>>>;
+  links: { linkTypeName: string; sourceId: string; targetId: string }[];
+  lineageEdges: LineageEdge[];
+  auditLog: AuditLogEntry[];
 }
 
 export class OntologyContext {
@@ -230,20 +292,19 @@ export class OntologyContext {
     this.putObject(action.targetObjectType, plannedState);
 
     // Audit log entry with hash chaining
-    const previousHash = this.auditLog.length > 0 ? this.auditLog[this.auditLog.length - 1].currentHash : '0'.repeat(64);
-    const entryPayload = { actionName, targetId, params, user, timestamp: Date.now() };
-    const currentHash = Buffer.from(JSON.stringify(entryPayload) + previousHash).toString('hex'); // simple hash chain representation
-
-    const auditEntry: AuditLogEntry = {
+    const previousHash = this.auditLog.length > 0 ? this.auditLog[this.auditLog.length - 1].currentHash : GENESIS_HASH;
+    const timestamp = Date.now();
+    const entryPayload = { actionName, targetId, params, user, timestamp };
+    const unsealed = {
       id: `audit-${this.auditLog.length + 1}`,
-      timestamp: Date.now(),
+      timestamp,
       actionName,
       targetId,
       user: user.roles.join(','),
       previousHash,
-      currentHash,
-      payload: entryPayload
+      payload: JSON.parse(canonicalJson(entryPayload)) as Record<string, any>
     };
+    const auditEntry: AuditLogEntry = deepFreeze({ ...unsealed, currentHash: hashAuditEntry(unsealed) });
 
     this.auditLog.push(auditEntry);
     return { result: plannedState, auditEntry };
@@ -273,5 +334,75 @@ export class OntologyContext {
       }
     }
     return results;
+  }
+
+  /** Export all ontology data as a JSON-safe snapshot. */
+  toSnapshot(): OntologySnapshot {
+    const objects: OntologySnapshot['objects'] = {};
+    for (const [typeName, typeMap] of this.objects) {
+      objects[typeName] = Object.fromEntries([...typeMap].map(([id, o]) => [id, { ...o }]));
+    }
+    const schemaVersions: Record<string, number> = {};
+    for (const [name, def] of this.objectTypes) schemaVersions[name] = def.version;
+    return JSON.parse(JSON.stringify({
+      format: ONTOLOGY_SNAPSHOT_FORMAT,
+      schemaVersions,
+      objects,
+      links: this.links,
+      lineageEdges: this.lineageEdges,
+      auditLog: this.auditLog
+    }));
+  }
+
+  /**
+   * Replace this context's data with a snapshot. Every type, link and object is
+   * re-validated against the currently registered definitions, schema versions
+   * must match, and the audit hash chain must verify; nothing is applied on failure.
+   */
+  loadSnapshot(snapshot: OntologySnapshot): void {
+    if (!snapshot || snapshot.format !== ONTOLOGY_SNAPSHOT_FORMAT) {
+      throw new Error('Unsupported ontology snapshot format');
+    }
+    for (const [name, version] of Object.entries(snapshot.schemaVersions ?? {})) {
+      const def = this.objectTypes.get(name);
+      if (!def) throw new Error(`Snapshot references unregistered object type ${name}`);
+      if (def.version !== version) {
+        throw new Error(`Schema version mismatch for ${name}: snapshot v${version}, registry v${def.version}`);
+      }
+    }
+    const audit = verifyAuditChain(snapshot.auditLog ?? []);
+    if (!audit.valid) throw new Error(`Audit log integrity check failed at entry ${audit.brokenAt}: ${audit.reason}`);
+
+    // Validate into a scratch context so a bad snapshot leaves this one untouched.
+    const scratch = new OntologyContext();
+    for (const def of this.objectTypes.values()) scratch.registerObjectType(def);
+    for (const def of this.linkTypes.values()) scratch.registerLinkType(def);
+    for (const [typeName, byId] of Object.entries(snapshot.objects ?? {})) {
+      if (!this.objectTypes.has(typeName)) throw new Error(`Snapshot references unregistered object type ${typeName}`);
+      const pk = this.objectTypes.get(typeName)!.primaryKey;
+      for (const [id, obj] of Object.entries(byId)) {
+        if (String(obj[pk]) !== id) throw new Error(`Snapshot object key ${id} does not match primary key of ${typeName}`);
+        scratch.putObject(typeName, obj);
+      }
+    }
+    for (const l of snapshot.links ?? []) scratch.addLink(l.linkTypeName, l.sourceId, l.targetId);
+
+    this.objects = scratch.objects;
+    this.links = scratch.links;
+    this.lineageEdges = (snapshot.lineageEdges ?? []).map(e => ({ ...e }));
+    this.auditLog = (snapshot.auditLog ?? []).map(e => deepFreeze(JSON.parse(JSON.stringify(e))));
+  }
+
+  /** Atomically persist the snapshot to a JSON file (write temp + rename). */
+  saveToFile(path: string): void {
+    mkdirSync(dirname(path), { recursive: true });
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(this.toSnapshot(), null, 2) + '\n', { mode: 0o600 });
+    renameSync(tmp, path);
+  }
+
+  /** Load and verify a snapshot previously written by saveToFile. */
+  loadFromFile(path: string): void {
+    this.loadSnapshot(JSON.parse(readFileSync(path, 'utf8')) as OntologySnapshot);
   }
 }

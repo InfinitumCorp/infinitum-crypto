@@ -1,0 +1,172 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import {
+  OntologyContext,
+  verifyAuditChain,
+  hashAuditEntry,
+  canonicalJson,
+  GENESIS_HASH,
+  ONTOLOGY_SNAPSHOT_FORMAT,
+  type OntologySnapshot
+} from '../src/ontology.js';
+
+function seeded(): OntologyContext {
+  const ctx = new OntologyContext();
+  ctx.registerObjectType({
+    name: 'Wallet', primaryKey: 'address', version: 2,
+    properties: {
+      address: { name: 'address', type: 'address', required: true },
+      label: { name: 'label', type: 'string' }
+    }
+  });
+  ctx.registerObjectType({
+    name: 'Asset', primaryKey: 'symbol', version: 1,
+    properties: { symbol: { name: 'symbol', type: 'string', required: true } }
+  });
+  ctx.registerLinkType({ name: 'holds', sourceType: 'Wallet', targetType: 'Asset', cardinality: 'many-to-many' });
+  ctx.registerAction({
+    name: 'label_wallet', targetObjectType: 'Wallet', parameters: { label: 'string' },
+    policyCheck: user => user.roles.includes('analyst'),
+    execute: (obj, params) => ({ ...obj, label: params.label })
+  });
+  return ctx;
+}
+
+function populate(ctx: OntologyContext): void {
+  ctx.putObject('Wallet', { address: '0xaaa', label: 'unlabeled' });
+  ctx.putObject('Wallet', { address: '0xbbb' });
+  ctx.putObject('Asset', { symbol: 'ETH' });
+  ctx.addLink('holds', '0xaaa', 'ETH');
+  ctx.addLineage({ upstreamId: 'rpc:eth', upstreamType: 'source', downstreamId: '0xaaa', downstreamType: 'Wallet', transformation: 'ingest', timestamp: 1 });
+  ctx.executeAction('label_wallet', '0xaaa', { label: 'treasury' }, { roles: ['analyst'] });
+  ctx.executeAction('label_wallet', '0xbbb', { label: 'exchange' }, { roles: ['analyst'] });
+}
+
+test('audit chain: SHA-256 linked from genesis and verifiable', () => {
+  const ctx = seeded();
+  populate(ctx);
+  assert.equal(ctx.auditLog.length, 2);
+  assert.equal(ctx.auditLog[0].previousHash, GENESIS_HASH);
+  assert.equal(ctx.auditLog[1].previousHash, ctx.auditLog[0].currentHash);
+  for (const e of ctx.auditLog) {
+    assert.match(e.currentHash, /^[0-9a-f]{64}$/);
+    const { currentHash, ...rest } = e;
+    assert.equal(hashAuditEntry(rest), currentHash);
+    assert.equal(
+      currentHash,
+      createHash('sha256').update(canonicalJson(rest)).digest('hex')
+    );
+  }
+  assert.deepEqual(verifyAuditChain(ctx.auditLog), { valid: true });
+  assert.deepEqual(verifyAuditChain([]), { valid: true });
+});
+
+test('audit chain: entries are immutable and caller params are not frozen', () => {
+  const ctx = seeded();
+  ctx.putObject('Wallet', { address: '0xaaa' });
+  const params = { label: 'cold' };
+  const user = { roles: ['analyst'] };
+  const { auditEntry } = ctx.executeAction('label_wallet', '0xaaa', params, user);
+  assert.ok(auditEntry);
+  assert.ok(Object.isFrozen(auditEntry));
+  assert.ok(Object.isFrozen(auditEntry.payload));
+  assert.throws(() => { (auditEntry as any).actionName = 'x'; }, TypeError);
+  assert.throws(() => { (auditEntry.payload as any).params.label = 'hot'; }, TypeError);
+  assert.equal(Object.isFrozen(params), false);
+  assert.equal(Object.isFrozen(user), false);
+  params.label = 'mutated';
+  assert.equal(auditEntry.payload.params.label, 'cold');
+});
+
+test('audit chain: detects tampering, reordering and deletion', () => {
+  const ctx = seeded();
+  populate(ctx);
+  const log = ctx.toSnapshot().auditLog;
+
+  const tampered = structuredClone(log);
+  tampered[0].payload.params.label = 'attacker';
+  assert.deepEqual(verifyAuditChain(tampered), { valid: false, brokenAt: 0, reason: 'currentHash does not match entry content' });
+
+  const rehashedOnly = structuredClone(log);
+  rehashedOnly[0].targetId = '0xbbb';
+  rehashedOnly[0].currentHash = hashAuditEntry(rehashedOnly[0]);
+  const v = verifyAuditChain(rehashedOnly);
+  assert.equal(v.valid, false);
+  assert.equal(v.brokenAt, 1);
+
+  assert.equal(verifyAuditChain([log[1], log[0]]).valid, false);
+  assert.equal(verifyAuditChain([log[1]]).valid, false);
+});
+
+test('persistence: file round-trip restores objects, links, lineage and audit log', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'onto-'));
+  try {
+    const path = join(dir, 'nested', 'ontology.json');
+    const a = seeded();
+    populate(a);
+    a.saveToFile(path);
+    assert.ok(existsSync(path));
+    assert.equal(statSync(path).mode & 0o777, 0o600);
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as OntologySnapshot;
+    assert.equal(raw.format, ONTOLOGY_SNAPSHOT_FORMAT);
+    assert.deepEqual(raw.schemaVersions, { Wallet: 2, Asset: 1 });
+
+    const b = seeded();
+    b.loadFromFile(path);
+    assert.deepEqual(b.toSnapshot(), a.toSnapshot());
+    assert.equal(b.getObject('Wallet', '0xaaa')!.label, 'treasury');
+    assert.deepEqual(b.traverse('0xaaa', 'holds').map(o => o.symbol), ['ETH']);
+    assert.deepEqual(b.getImpact('rpc:eth').map(e => e.downstreamId), ['0xaaa']);
+    assert.ok(Object.isFrozen(b.auditLog[0]));
+
+    // The chain continues after reload.
+    const { auditEntry } = b.executeAction('label_wallet', '0xbbb', { label: 'hot' }, { roles: ['analyst'] });
+    assert.equal(auditEntry!.previousHash, a.auditLog[1].currentHash);
+    assert.deepEqual(verifyAuditChain(b.auditLog), { valid: true });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('persistence: rejects bad snapshots without mutating existing state', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'onto-'));
+  try {
+    const path = join(dir, 'ontology.json');
+    const src = seeded();
+    populate(src);
+    const good = src.toSnapshot();
+
+    const target = seeded();
+    target.putObject('Wallet', { address: '0xkeep' });
+    const before = target.toSnapshot();
+
+    const cases: [string, (s: any) => void, RegExp][] = [
+      ['format', s => { s.format = 'other/v9'; }, /Unsupported ontology snapshot format/],
+      ['schema version', s => { s.schemaVersions.Wallet = 1; }, /Schema version mismatch for Wallet/],
+      ['unknown type', s => { s.objects.Ghost = {}; }, /unregistered object type Ghost/],
+      ['pk mismatch', s => { s.objects.Wallet['0xaaa'].address = '0xzzz'; }, /does not match primary key/],
+      ['missing required', s => { s.objects.Asset.ETH = {}; }, /does not match primary key|Primary key/],
+      ['unknown link type', s => { s.links.push({ linkTypeName: 'owns', sourceId: 'a', targetId: 'b' }); }, /Link type owns not registered/],
+      ['tampered audit', s => { s.auditLog[1].payload.params.label = 'x'; }, /Audit log integrity check failed at entry 1/]
+    ];
+    for (const [name, mutate, err] of cases) {
+      const snap = structuredClone(good);
+      mutate(snap);
+      writeFileSync(path, JSON.stringify(snap));
+      assert.throws(() => target.loadFromFile(path), err, name);
+      assert.deepEqual(target.toSnapshot(), before, `${name}: state must be unchanged`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('canonicalJson: key order independent, rejects non-finite numbers', () => {
+  assert.equal(canonicalJson({ b: 1, a: [2, { d: null, c: 'x' }] }), '{"a":[2,{"c":"x","d":null}],"b":1}');
+  assert.equal(canonicalJson({ a: 1, b: undefined }), '{"a":1}');
+  assert.throws(() => canonicalJson({ a: NaN }), /Non-finite/);
+});

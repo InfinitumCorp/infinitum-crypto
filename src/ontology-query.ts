@@ -15,8 +15,22 @@ export interface PropertyFilter {
   value?: unknown;
 }
 
+/**
+ * Access view: given an object of a type, return the copy the caller may see
+ * (columns redacted) or null when the row is invisible. Supplied by the policy
+ * layer (ontology-policy.ts); never taken from JSON input.
+ */
+export type ObjectView = (typeName: string, obj: Record<string, any>) => Record<string, any> | null;
+
+export interface TraversalOptions {
+  direction?: Direction;
+  linkTypes?: string[];
+  view?: ObjectView;
+}
+
 export interface QueryOptions {
   filters?: PropertyFilter[];
+  view?: ObjectView;
   sortBy?: string;
   sortDir?: 'asc' | 'desc';
   limit?: number;
@@ -65,6 +79,7 @@ export interface AggregateOptions {
   groupBy?: string;
   fn?: AggregateFn;
   filters?: PropertyFilter[];
+  view?: ObjectView;
 }
 
 export interface AggregateGroup {
@@ -80,7 +95,7 @@ function cmp(a: unknown, b: unknown): number {
   return sa < sb ? -1 : sa > sb ? 1 : 0;
 }
 
-function validateFilter(f: PropertyFilter): void {
+export function validateFilter(f: PropertyFilter): void {
   if (!f || typeof f.property !== 'string' || !f.property) throw new Error('Filter needs a property name');
   if (!FILTER_OPS.includes(f.op)) throw new Error(`Unknown filter op: ${String(f.op)}`);
   if (f.op === 'in' && !Array.isArray(f.value)) throw new Error(`Filter ${f.property}: 'in' needs an array value`);
@@ -125,7 +140,11 @@ export function queryObjects(ctx: OntologyContext, typeName: string, opts: Query
   if (!Number.isInteger(offset) || offset < 0) throw new Error('offset must be a non-negative integer');
 
   const pk = ctx.objectTypes.get(typeName)!.primaryKey;
-  const all = [...(ctx.objects.get(typeName)?.values() ?? [])].filter(o => filters.every(f => matchesFilter(o, f)));
+  // Filters and sorting run on the caller's view, so redacted columns can neither match nor order rows.
+  const view = opts.view;
+  const all = [...(ctx.objects.get(typeName)?.values() ?? [])]
+    .map(o => (view ? view(typeName, o) : o))
+    .filter((o): o is Record<string, any> => !!o && filters.every(f => matchesFilter(o, f)));
   const sortBy = opts.sortBy ?? pk;
   const dir = opts.sortDir === 'desc' ? -1 : 1;
   all.sort((a, b) => {
@@ -143,9 +162,14 @@ export function queryObjects(ctx: OntologyContext, typeName: string, opts: Query
 export function neighbours(
   ctx: OntologyContext,
   node: NodeRef,
-  opts: { direction?: Direction; linkTypes?: string[] } = {}
+  opts: TraversalOptions = {}
 ): Neighbour[] {
   requireType(ctx, node.type);
+  const view = opts.view;
+  const see = (type: string, obj: Record<string, any> | undefined) => (obj ? (view ? view(type, obj) : { ...obj }) : null);
+  if (view && !see(node.type, ctx.getObject(node.type, String(node.id)))) {
+    throw new Error(`Object ${node.type} ${String(node.id)} not found`);
+  }
   const dir = opts.direction ?? 'both';
   const allowed = opts.linkTypes ? new Set(opts.linkTypes) : undefined;
   const id = String(node.id);
@@ -155,15 +179,20 @@ export function neighbours(
     const def = ctx.linkTypes.get(link.linkTypeName);
     if (!def) continue;
     if ((dir === 'out' || dir === 'both') && def.sourceType === node.type && link.sourceId === id) {
-      const obj = ctx.getObject(def.targetType, link.targetId);
-      if (obj) out.push({ linkTypeName: link.linkTypeName, direction: 'out', node: { type: def.targetType, id: link.targetId }, object: { ...obj } });
+      const obj = see(def.targetType, ctx.getObject(def.targetType, link.targetId));
+      if (obj) out.push({ linkTypeName: link.linkTypeName, direction: 'out', node: { type: def.targetType, id: link.targetId }, object: obj });
     }
     if ((dir === 'in' || dir === 'both') && def.targetType === node.type && link.targetId === id) {
-      const obj = ctx.getObject(def.sourceType, link.sourceId);
-      if (obj) out.push({ linkTypeName: link.linkTypeName, direction: 'in', node: { type: def.sourceType, id: link.sourceId }, object: { ...obj } });
+      const obj = see(def.sourceType, ctx.getObject(def.sourceType, link.sourceId));
+      if (obj) out.push({ linkTypeName: link.linkTypeName, direction: 'in', node: { type: def.sourceType, id: link.sourceId }, object: obj });
     }
   }
   return out;
+}
+
+function visible(ctx: OntologyContext, n: NodeRef, view?: ObjectView): boolean {
+  const obj = ctx.getObject(n.type, n.id);
+  return !!obj && (!view || !!view(n.type, obj));
 }
 
 const key = (n: NodeRef) => `${n.type}\u0000${n.id}`;
@@ -179,11 +208,11 @@ export function reachable(
   ctx: OntologyContext,
   start: NodeRef,
   maxDepth: number,
-  opts: { direction?: Direction; linkTypes?: string[] } = {}
+  opts: TraversalOptions = {}
 ): Array<{ node: NodeRef; depth: number }> {
   checkDepth(maxDepth);
   const startRef = { type: start.type, id: String(start.id) };
-  if (!ctx.getObject(startRef.type, startRef.id)) throw new Error(`Start ${startRef.type} ${startRef.id} not found`);
+  if (!visible(ctx, startRef, opts.view)) throw new Error(`Start ${startRef.type} ${startRef.id} not found`);
   const seen = new Set([key(startRef)]);
   const result: Array<{ node: NodeRef; depth: number }> = [];
   let frontier = [startRef];
@@ -212,15 +241,15 @@ export function findPaths(
   start: NodeRef,
   target: NodeRef,
   maxDepth: number,
-  opts: { direction?: Direction; linkTypes?: string[]; maxPaths?: number } = {}
+  opts: TraversalOptions & { maxPaths?: number } = {}
 ): OntologyPath[] {
   checkDepth(maxDepth);
   const maxPaths = opts.maxPaths ?? MAX_PATHS;
   if (!Number.isInteger(maxPaths) || maxPaths < 1 || maxPaths > MAX_PATHS) throw new Error(`maxPaths must be an integer 1..${MAX_PATHS}`);
   const s = { type: start.type, id: String(start.id) };
   const t = { type: target.type, id: String(target.id) };
-  if (!ctx.getObject(s.type, s.id)) throw new Error(`Start ${s.type} ${s.id} not found`);
-  if (!ctx.getObject(t.type, t.id)) throw new Error(`Target ${t.type} ${t.id} not found`);
+  if (!visible(ctx, s, opts.view)) throw new Error(`Start ${s.type} ${s.id} not found`);
+  if (!visible(ctx, t, opts.view)) throw new Error(`Target ${t.type} ${t.id} not found`);
   const targetKey = key(t);
   const found: OntologyPath[] = [];
   // BFS over partial paths so results come out shortest first.
@@ -261,10 +290,18 @@ export function aggregateMetric(ctx: OntologyContext, metricName: string, opts: 
   if (!Array.isArray(filters)) throw new Error('filters must be an array');
   filters.forEach(validateFilter);
   // Aggregate over every matching object (no pagination cap).
-  const items = [...(ctx.objects.get(metric.targetObjectType)?.values() ?? [])].filter(o => filters.every(f => matchesFilter(o, f)));
+  // With a view, only visible rows count; filters and groupBy see the redacted row,
+  // while the canonical computation reads the stored object (the policy layer
+  // authorizes the metric's declared inputs before calling this).
+  const type = metric.targetObjectType;
+  const items: Array<{ full: Record<string, any>; seen: Record<string, any> }> = [];
+  for (const full of ctx.objects.get(type)?.values() ?? []) {
+    const seen = opts.view ? opts.view(type, full) : full;
+    if (seen && filters.every(f => matchesFilter(seen, f))) items.push({ full, seen });
+  }
   const groups = new Map<string | null, number[]>();
-  for (const obj of items) {
-    const raw = metric.computation(obj, ctx);
+  for (const { full, seen: obj } of items) {
+    const raw = metric.computation(full, ctx);
     const value = typeof raw === 'number' ? raw : Number(raw);
     if (fn !== 'count' && !Number.isFinite(value)) {
       throw new Error(`Metric ${metricName} returned non-numeric value for aggregation`);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, statSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -132,6 +132,18 @@ test('persistence: file round-trip restores objects, links, lineage and audit lo
   }
 });
 
+test('persistence: failed saveToFile leaves no temp file behind', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'onto-'));
+  try {
+    const target = join(dir, 'ontology.json');
+    mkdirSync(target); // rename onto a directory fails
+    assert.throws(() => seeded().saveToFile(target));
+    assert.deepEqual(readdirSync(dir), ['ontology.json']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('persistence: rejects bad snapshots without mutating existing state', () => {
   const dir = mkdtempSync(join(tmpdir(), 'onto-'));
   try {
@@ -147,10 +159,28 @@ test('persistence: rejects bad snapshots without mutating existing state', () =>
     const cases: [string, (s: any) => void, RegExp][] = [
       ['format', s => { s.format = 'other/v9'; }, /Unsupported ontology snapshot format/],
       ['schema version', s => { s.schemaVersions.Wallet = 1; }, /Schema version mismatch for Wallet/],
+      ['objects without schema version', s => { delete s.schemaVersions.Wallet; }, /objects for Wallet but no schema version/],
+      ['objects with schemaVersions omitted', s => { delete s.schemaVersions; }, /but no schema version/],
       ['unknown type', s => { s.objects.Ghost = {}; }, /unregistered object type Ghost/],
       ['pk mismatch', s => { s.objects.Wallet['0xaaa'].address = '0xzzz'; }, /does not match primary key/],
       ['missing required', s => { s.objects.Asset.ETH = {}; }, /does not match primary key|Primary key/],
+      ['property type violation', s => { s.objects.Wallet['0xaaa'].label = 42; }, /Property label of Wallet/],
+      ['invalid address value', s => { s.objects.Wallet['0xbbb'].address = 'not an address'; s.objects.Wallet['not an address'] = s.objects.Wallet['0xbbb']; delete s.objects.Wallet['0xbbb']; }, /Property address of Wallet/],
       ['unknown link type', s => { s.links.push({ linkTypeName: 'owns', sourceId: 'a', targetId: 'b' }); }, /Link type owns not registered/],
+      ['non-object schemaVersions', s => { s.schemaVersions = 5; }, /schemaVersions must be an object/],
+      ['non-object objects', s => { s.objects = []; }, /objects must be an object/],
+      ['non-array links', s => { s.links = {}; }, /links must be an array/],
+      ['link missing endpoints', s => { s.links.push({ linkTypeName: s.links[0].linkTypeName }); }, /sourceId and targetId must be strings/],
+      ['link numeric endpoint', s => { s.links[0].sourceId = 7; }, /sourceId and targetId must be strings/],
+      ['link to missing target object', s => { s.links[0].targetId = 'NOPE'; }, /Link holds: target Asset NOPE not found/],
+      ['link from missing source object', s => { s.links[0].sourceId = '0xnone'; }, /Link holds: source Wallet 0xnone not found/],
+      ['lineage self-loop', s => { s.lineageEdges.push({ upstreamId: 'x', upstreamType: 't', downstreamId: 'x', downstreamType: 't', transformation: 'id', timestamp: 1 }); }, /Lineage self-loop on x/],
+      ['null link entry', s => { s.links.push(null); }, /Snapshot link must be an object/],
+      ['null lineage edge', s => { s.lineageEdges.push(null); }, /Invalid lineage edge/],
+      ['malformed lineage edge', s => { s.lineageEdges.push({ upstreamId: 'a' }); }, /Lineage edge upstreamType must be a non-empty string/],
+      ['non-array lineageEdges', s => { s.lineageEdges = 'x'; }, /lineageEdges must be an array/],
+      ['null audit entry', s => { s.auditLog[0] = null; }, /Audit log integrity check failed at entry 0: entry is not an object/],
+      ['non-array audit log', s => { s.auditLog = {}; }, /audit log must be an array/],
       ['tampered audit', s => { s.auditLog[1].payload.params.label = 'x'; }, /Audit log integrity check failed at entry 1/]
     ];
     for (const [name, mutate, err] of cases) {
@@ -159,6 +189,37 @@ test('persistence: rejects bad snapshots without mutating existing state', () =>
       writeFileSync(path, JSON.stringify(snap));
       assert.throws(() => target.loadFromFile(path), err, name);
       assert.deepEqual(target.toSnapshot(), before, `${name}: state must be unchanged`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('persistence: loadFromFile reports corrupt JSON clearly and leaves state untouched', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'onto-bad-json-'));
+  try {
+    const path = join(dir, 'snap.json');
+    writeFileSync(path, '{"format": "trunc');
+    const target = seeded();
+    const before = target.toSnapshot();
+    assert.throws(() => target.loadFromFile(path), /not valid JSON/);
+    assert.deepEqual(target.toSnapshot(), before);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('persistence: loadFromFile rejects valid JSON that is not a snapshot object', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'onto-toplevel-'));
+  try {
+    const path = join(dir, 'snap.json');
+    const target = seeded();
+    target.putObject('Wallet', { address: '0xkeep' });
+    const before = target.toSnapshot();
+    for (const raw of ['null', '[]', '42', '"str"', 'true', '{}']) {
+      writeFileSync(path, raw);
+      assert.throws(() => target.loadFromFile(path), /Unsupported ontology snapshot format/, raw);
+      assert.deepEqual(target.toSnapshot(), before, `${raw}: state must be unchanged`);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

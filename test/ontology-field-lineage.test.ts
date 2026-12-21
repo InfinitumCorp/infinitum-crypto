@@ -126,3 +126,31 @@ test('field lineage: agent tools ontology_field_impact and ontology_upstream', (
   const bad = api.handleToolCall({ tool: 'ontology_upstream', arguments: { id: '' } });
   assert.equal(bad.success, false);
 });
+
+test('loadSnapshot: a failing lineage edge leaves existing objects untouched', () => {
+  const src = makeCtx();
+  const addrA = '0x' + 'a'.repeat(40);
+  src.putObject('Wallet', { address: addrA, balance: 1, label: 'x' });
+  const snap = src.toSnapshot();
+  snap.lineageEdges.push({ upstreamId: 'risk-dashboard', upstreamType: 'consumer', downstreamId: 'rpc:eth', downstreamType: 'source', transformation: 'loop', timestamp: 9 });
+
+  const target = new OntologyContext();
+  target.registerObjectType(src.objectTypes.get('Wallet')!);
+  assert.throws(() => target.loadSnapshot(snap), /cycle/);
+  assert.equal(target.getObject('Wallet', addrA), undefined);
+});
+
+test('loadSnapshot: malformed object/link entries are rejected with clear errors', () => {
+  const src = makeCtx();
+  const addrA = '0x' + 'a'.repeat(40);
+  src.putObject('Wallet', { address: addrA, balance: 1, label: 'x' });
+  const mk = () => src.toSnapshot() as any;
+
+  const s1 = mk(); s1.objects.Wallet[addrA] = null;
+  assert.throws(() => src.loadSnapshot(s1), /must be an object/);
+  const s2 = mk(); s2.objects.Wallet = [];
+  assert.throws(() => src.loadSnapshot(s2), /id-keyed object/);
+  const s3 = mk(); s3.links = [null];
+  assert.throws(() => src.loadSnapshot(s3), /link must be an object/);
+  assert.ok(src.getObject('Wallet', addrA));
+});

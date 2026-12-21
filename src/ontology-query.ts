@@ -107,6 +107,11 @@ export function validateFilter(f: PropertyFilter): void {
   }
 }
 
+/** Own-property read: inherited Object.prototype names (constructor, toString...) are treated as absent. */
+function own(o: Record<string, any>, k: string): any {
+  return Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined;
+}
+
 export function matchesFilter(obj: Record<string, any>, f: PropertyFilter): boolean {
   const v = Object.prototype.hasOwnProperty.call(obj, f.property) ? obj[f.property] : undefined;
   switch (f.op) {
@@ -148,8 +153,8 @@ export function queryObjects(ctx: OntologyContext, typeName: string, opts: Query
   const sortBy = opts.sortBy ?? pk;
   const dir = opts.sortDir === 'desc' ? -1 : 1;
   all.sort((a, b) => {
-    const av = a[sortBy];
-    const bv = b[sortBy];
+    const av = own(a, sortBy);
+    const bv = own(b, sortBy);
     if (av === undefined && bv === undefined) return cmp(a[pk], b[pk]);
     if (av === undefined) return 1;
     if (bv === undefined) return -1;
@@ -306,7 +311,8 @@ export function aggregateMetric(ctx: OntologyContext, metricName: string, opts: 
     if (fn !== 'count' && !Number.isFinite(value)) {
       throw new Error(`Metric ${metricName} returned non-numeric value for aggregation`);
     }
-    const g = opts.groupBy ? (obj[opts.groupBy] === undefined || obj[opts.groupBy] === null ? null : String(obj[opts.groupBy])) : null;
+    const gv = opts.groupBy ? own(obj, opts.groupBy) : undefined;
+    const g = gv === undefined || gv === null ? null : String(gv);
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g)!.push(value);
   }

@@ -44,7 +44,7 @@ export class OntologyApiServer {
           const { typeName, propertyName, value } = req.arguments;
           const results = this.context.searchObjects(typeName, () => true)
             .map(obj => see(typeName, obj))
-            .filter((obj): obj is Record<string, any> => !!obj && obj[propertyName] === value);
+            .filter((obj): obj is Record<string, any> => !!obj && Object.prototype.hasOwnProperty.call(obj, propertyName) && obj[propertyName] === value);
           return { success: true, data: results };
         }
         case 'ontology_traverse': {

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export type PropertyType = 'string' | 'number' | 'boolean' | 'address' | 'timestamp';
@@ -159,6 +159,10 @@ export interface SchemaVersionRecord {
 export const GENESIS_HASH = '0'.repeat(64);
 export const ONTOLOGY_SNAPSHOT_FORMAT = 'infinitum-ontology-snapshot/v1';
 
+function hasOwn(o: object | undefined, k: string): boolean {
+  return !!o && Object.prototype.hasOwnProperty.call(o, k);
+}
+
 /** Deterministic JSON: object keys sorted recursively so hashes are stable. */
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== 'object') {
@@ -195,8 +199,10 @@ export interface AuditVerification {
 /** Recompute the hash chain; reports the first tampered, reordered or truncated-from-the-front entry. */
 export function verifyAuditChain(log: readonly AuditLogEntry[]): AuditVerification {
   let prev = GENESIS_HASH;
+  if (!Array.isArray(log)) return { valid: false, brokenAt: 0, reason: 'audit log must be an array' };
   for (let i = 0; i < log.length; i++) {
     const e = log[i];
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return { valid: false, brokenAt: i, reason: 'entry is not an object' };
     if (e.previousHash !== prev) return { valid: false, brokenAt: i, reason: 'previousHash does not link to prior entry' };
     if (hashAuditEntry(e) !== e.currentHash) return { valid: false, brokenAt: i, reason: 'currentHash does not match entry content' };
     prev = e.currentHash;
@@ -240,7 +246,7 @@ export class OntologyContext {
       if (!prop || prop.name !== key) throw new Error(`Object type ${def.name}: property key ${key} must match its definition name`);
       if (!PROPERTY_TYPES.includes(prop.type)) throw new Error(`Object type ${def.name}: property ${key} has unknown type ${String(prop.type)}`);
     }
-    const pkProp = def.properties?.[def.primaryKey];
+    const pkProp = hasOwn(def.properties, def.primaryKey) ? def.properties[def.primaryKey] : undefined;
     if (!pkProp) throw new Error(`Object type ${def.name}: primary key ${def.primaryKey} must be a declared property`);
     if (pkProp.type === 'boolean') throw new Error(`Object type ${def.name}: primary key cannot be boolean`);
 
@@ -294,7 +300,7 @@ export class OntologyContext {
       if (!Array.isArray(def.inputs)) throw new Error(`Metric ${def.name} inputs must be an array of property names`);
       const props = this.objectTypes.get(def.targetObjectType)!.properties;
       for (const f of def.inputs) {
-        if (typeof f !== 'string' || !props[f]) {
+        if (typeof f !== 'string' || !hasOwn(props, f)) {
           throw new Error(`Metric ${def.name} input ${String(f)} is not a property of ${def.targetObjectType}`);
         }
       }
@@ -316,12 +322,12 @@ export class OntologyContext {
   /** First schema violation of obj against def, or undefined when it conforms. */
   private objectErrors(typeDef: ObjectTypeDefinition, obj: Record<string, any>): string | undefined {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return 'object must be a plain record';
-    const pk = obj[typeDef.primaryKey];
+    const pk = hasOwn(obj, typeDef.primaryKey) ? obj[typeDef.primaryKey] : undefined;
     if (pk === undefined || pk === null) {
       return `Primary key ${typeDef.primaryKey} missing for object of type ${typeDef.name}`;
     }
     for (const [propName, propDef] of Object.entries(typeDef.properties)) {
-      const v = obj[propName];
+      const v = hasOwn(obj, propName) ? obj[propName] : undefined;
       if (v === undefined || v === null) {
         if (propDef.required || propName === typeDef.primaryKey) {
           return `Required property ${propName} missing for object type ${typeDef.name}`;
@@ -333,7 +339,7 @@ export class OntologyContext {
     }
     if (typeDef.strict) {
       for (const k of Object.keys(obj)) {
-        if (!(k in typeDef.properties)) return `Property ${k} is not declared on strict object type ${typeDef.name}`;
+        if (!hasOwn(typeDef.properties, k)) return `Property ${k} is not declared on strict object type ${typeDef.name}`;
       }
     }
     return undefined;
@@ -350,7 +356,7 @@ export class OntologyContext {
   putObject(typeName: string, obj: Record<string, any>): void {
     this.validateObject(typeName, obj);
     const typeDef = this.objectTypes.get(typeName)!;
-    const pk = obj[typeDef.primaryKey];
+    const pk = hasOwn(obj, typeDef.primaryKey) ? obj[typeDef.primaryKey] : undefined;
 
     const typeMap = this.objects.get(typeName)!;
     typeMap.set(String(pk), { ...obj });
@@ -418,7 +424,7 @@ export class OntologyContext {
     if (edge.upstreamId === edge.downstreamId) throw new Error(`Lineage self-loop on ${edge.upstreamId}`);
     for (const field of [[edge.upstreamType, edge.upstreamField], [edge.downstreamType, edge.downstreamField]] as const) {
       const def = this.objectTypes.get(field[0]);
-      if (def && field[1] !== undefined && def.strict && !def.properties[field[1]]) {
+      if (def && field[1] !== undefined && def.strict && !hasOwn(def.properties, field[1])) {
         throw new Error(`Lineage field ${field[1]} is not a property of strict type ${field[0]}`);
       }
     }
@@ -543,6 +549,9 @@ export class OntologyContext {
     user: Principal,
     dryRun: boolean = false
   ): { result?: Record<string, any>; plannedState?: Record<string, any>; auditEntry?: AuditLogEntry } {
+    if (!user || !Array.isArray(user.roles) || user.roles.some(r => typeof r !== 'string')) {
+      throw new Error('Principal must have a roles array of strings');
+    }
     const action = this.actionDefinitions.get(actionName);
     if (!action) {
       throw new Error(`Action ${actionName} not registered`);
@@ -563,7 +572,7 @@ export class OntologyContext {
     // Parameter type validation runs before preconditions so preconditions may
     // rely on well-typed params and a wrong type is reported as such.
     for (const [pName, expectedType] of Object.entries(action.parameters)) {
-      const val = params[pName];
+      const val = params && hasOwn(params, pName) ? params[pName] : undefined;
       if (val === undefined) {
         throw new Error(`Missing parameter ${pName} for action ${actionName}`);
       }
@@ -640,11 +649,11 @@ export class OntologyContext {
 
   /** Export all ontology data as a JSON-safe snapshot. */
   toSnapshot(): OntologySnapshot {
-    const objects: OntologySnapshot['objects'] = {};
+    const objects: OntologySnapshot['objects'] = Object.create(null);
     for (const [typeName, typeMap] of this.objects) {
       objects[typeName] = Object.fromEntries([...typeMap].map(([id, o]) => [id, { ...o }]));
     }
-    const schemaVersions: Record<string, number> = {};
+    const schemaVersions: Record<string, number> = Object.create(null);
     for (const [name, def] of this.objectTypes) schemaVersions[name] = def.version;
     return JSON.parse(JSON.stringify({
       format: ONTOLOGY_SNAPSHOT_FORMAT,
@@ -665,6 +674,11 @@ export class OntologyContext {
     if (!snapshot || snapshot.format !== ONTOLOGY_SNAPSHOT_FORMAT) {
       throw new Error('Unsupported ontology snapshot format');
     }
+    const isPlain = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+    if (snapshot.schemaVersions != null && !isPlain(snapshot.schemaVersions)) throw new Error('Snapshot schemaVersions must be an object');
+    if (snapshot.objects != null && !isPlain(snapshot.objects)) throw new Error('Snapshot objects must be an object');
+    if (snapshot.links != null && !Array.isArray(snapshot.links)) throw new Error('Snapshot links must be an array');
+    if (snapshot.lineageEdges != null && !Array.isArray(snapshot.lineageEdges)) throw new Error('Snapshot lineageEdges must be an array');
     for (const [name, version] of Object.entries(snapshot.schemaVersions ?? {})) {
       const def = this.objectTypes.get(name);
       if (!def) throw new Error(`Snapshot references unregistered object type ${name}`);
@@ -681,19 +695,27 @@ export class OntologyContext {
     for (const def of this.linkTypes.values()) scratch.registerLinkType(def);
     for (const [typeName, byId] of Object.entries(snapshot.objects ?? {})) {
       if (!this.objectTypes.has(typeName)) throw new Error(`Snapshot references unregistered object type ${typeName}`);
+      if (!Object.prototype.hasOwnProperty.call(snapshot.schemaVersions ?? {}, typeName)) throw new Error(`Snapshot has objects for ${typeName} but no schema version`);
       const pk = this.objectTypes.get(typeName)!.primaryKey;
+      if (!byId || typeof byId !== 'object' || Array.isArray(byId)) throw new Error(`Snapshot objects for ${typeName} must be an id-keyed object`);
       for (const [id, obj] of Object.entries(byId)) {
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error(`Snapshot object ${typeName} ${id} must be an object`);
         if (String(obj[pk]) !== id) throw new Error(`Snapshot object key ${id} does not match primary key of ${typeName}`);
         scratch.putObject(typeName, obj);
       }
     }
-    for (const l of snapshot.links ?? []) scratch.addLink(l.linkTypeName, l.sourceId, l.targetId);
+    for (const l of snapshot.links ?? []) {
+      if (!l || typeof l !== 'object') throw new Error('Snapshot link must be an object');
+      if (typeof l.sourceId !== 'string' || typeof l.targetId !== 'string') throw new Error('Snapshot link sourceId and targetId must be strings');
+      scratch.addLink(l.linkTypeName, l.sourceId, l.targetId);
+    }
 
-    this.objects = scratch.objects;
-    this.links = scratch.links;
     for (const e of snapshot.lineageEdges ?? []) scratch.addLineage(e);
     for (const m of this.metricDefinitions.values()) for (const e of metricLineageEdges(m)) scratch.addLineage(e);
 
+    // Everything validated: commit atomically.
+    this.objects = scratch.objects;
+    this.links = scratch.links;
     this.lineageEdges = scratch.lineageEdges;
     this.auditLog = (snapshot.auditLog ?? []).map(e => deepFreeze(JSON.parse(JSON.stringify(e))));
   }
@@ -702,12 +724,25 @@ export class OntologyContext {
   saveToFile(path: string): void {
     mkdirSync(dirname(path), { recursive: true });
     const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.toSnapshot(), null, 2) + '\n', { mode: 0o600 });
-    renameSync(tmp, path);
+    try {
+      writeFileSync(tmp, JSON.stringify(this.toSnapshot(), null, 2) + '\n', { mode: 0o600 });
+      renameSync(tmp, path);
+    } catch (err) {
+      // Never leave a stray temp snapshot behind when the write or rename fails.
+      try { unlinkSync(tmp); } catch { /* temp may not exist */ }
+      throw err;
+    }
   }
 
   /** Load and verify a snapshot previously written by saveToFile. */
   loadFromFile(path: string): void {
-    this.loadSnapshot(JSON.parse(readFileSync(path, 'utf8')) as OntologySnapshot);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(path, 'utf8'));
+    } catch (err) {
+      if (err instanceof SyntaxError) throw new Error(`Ontology snapshot file is not valid JSON: ${err.message}`);
+      throw err;
+    }
+    this.loadSnapshot(parsed as OntologySnapshot);
   }
 }

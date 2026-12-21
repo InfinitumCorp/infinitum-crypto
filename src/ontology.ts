@@ -704,6 +704,7 @@ export class OntologyContext {
     }
     for (const l of snapshot.links ?? []) {
       if (!l || typeof l !== 'object') throw new Error('Snapshot link must be an object');
+      if (typeof l.sourceId !== 'string' || typeof l.targetId !== 'string') throw new Error('Snapshot link sourceId and targetId must be strings');
       scratch.addLink(l.linkTypeName, l.sourceId, l.targetId);
     }
 

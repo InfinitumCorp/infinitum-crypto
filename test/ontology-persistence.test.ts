@@ -166,6 +166,8 @@ test('persistence: rejects bad snapshots without mutating existing state', () =>
       ['non-object schemaVersions', s => { s.schemaVersions = 5; }, /schemaVersions must be an object/],
       ['non-object objects', s => { s.objects = []; }, /objects must be an object/],
       ['non-array links', s => { s.links = {}; }, /links must be an array/],
+      ['link missing endpoints', s => { s.links.push({ linkTypeName: s.links[0].linkTypeName }); }, /sourceId and targetId must be strings/],
+      ['link numeric endpoint', s => { s.links[0].sourceId = 7; }, /sourceId and targetId must be strings/],
       ['non-array lineageEdges', s => { s.lineageEdges = 'x'; }, /lineageEdges must be an array/],
       ['null audit entry', s => { s.auditLog[0] = null; }, /Audit log integrity check failed at entry 0: entry is not an object/],
       ['non-array audit log', s => { s.auditLog = {}; }, /audit log must be an array/],

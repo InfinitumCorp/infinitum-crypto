@@ -643,11 +643,11 @@ export class OntologyContext {
 
   /** Export all ontology data as a JSON-safe snapshot. */
   toSnapshot(): OntologySnapshot {
-    const objects: OntologySnapshot['objects'] = {};
+    const objects: OntologySnapshot['objects'] = Object.create(null);
     for (const [typeName, typeMap] of this.objects) {
       objects[typeName] = Object.fromEntries([...typeMap].map(([id, o]) => [id, { ...o }]));
     }
-    const schemaVersions: Record<string, number> = {};
+    const schemaVersions: Record<string, number> = Object.create(null);
     for (const [name, def] of this.objectTypes) schemaVersions[name] = def.version;
     return JSON.parse(JSON.stringify({
       format: ONTOLOGY_SNAPSHOT_FORMAT,

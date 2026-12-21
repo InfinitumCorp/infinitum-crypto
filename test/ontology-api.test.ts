@@ -96,3 +96,31 @@ test('OntologyApiServer handles agent tools correctly', () => {
   assert.strictEqual(unknownRes.success, false);
   assert.match(unknownRes.error!, /Unknown tool/);
 });
+
+test('ontology_search_objects ignores inherited Object.prototype property names', () => {
+  const ctx = new OntologyContext();
+  ctx.registerObjectType({
+    name: 'Item', primaryKey: 'id', version: 1,
+    properties: { id: { name: 'id', type: 'string', required: true } }
+  });
+  ctx.putObject('Item', { id: 'a' });
+  const server = new OntologyApiServer(ctx);
+  const res = server.handleToolCall({
+    tool: 'ontology_search_objects',
+    arguments: { typeName: 'Item', propertyName: 'constructor', value: Object }
+  });
+  assert.equal(res.success, true);
+  assert.deepEqual(res.data, []);
+});
+
+test('toSnapshot preserves an object type literally named __proto__', () => {
+  const ctx = new OntologyContext();
+  ctx.registerObjectType({
+    name: '__proto__', primaryKey: 'id', version: 3,
+    properties: { id: { name: 'id', type: 'string', required: true } }
+  });
+  ctx.putObject('__proto__', { id: 'x' });
+  const snap = ctx.toSnapshot();
+  assert.equal(Object.keys(snap.schemaVersions).includes('__proto__'), true);
+  assert.equal(Object.keys(snap.objects).includes('__proto__'), true);
+});

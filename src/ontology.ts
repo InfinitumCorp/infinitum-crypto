@@ -673,6 +673,11 @@ export class OntologyContext {
     if (!snapshot || snapshot.format !== ONTOLOGY_SNAPSHOT_FORMAT) {
       throw new Error('Unsupported ontology snapshot format');
     }
+    const isPlain = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+    if (snapshot.schemaVersions != null && !isPlain(snapshot.schemaVersions)) throw new Error('Snapshot schemaVersions must be an object');
+    if (snapshot.objects != null && !isPlain(snapshot.objects)) throw new Error('Snapshot objects must be an object');
+    if (snapshot.links != null && !Array.isArray(snapshot.links)) throw new Error('Snapshot links must be an array');
+    if (snapshot.lineageEdges != null && !Array.isArray(snapshot.lineageEdges)) throw new Error('Snapshot lineageEdges must be an array');
     for (const [name, version] of Object.entries(snapshot.schemaVersions ?? {})) {
       const def = this.objectTypes.get(name);
       if (!def) throw new Error(`Snapshot references unregistered object type ${name}`);

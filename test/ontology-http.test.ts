@@ -26,3 +26,13 @@ test('http: tools list, auth, errors and size cap', async () => {
     assert.ok(big === null || big.status === 413);
   });
 });
+
+test('http: wrong method on tools and unknown tool are rejected without crashing', async () => {
+  await withServer(async base => {
+    assert.equal((await fetch(`${base}/ontology/tools`, { method: 'POST', headers: H, body: '{}' })).status, 404);
+    assert.equal((await fetch(`${base}/ontology/call`, { headers: H })).status, 404);
+    const r = await fetch(`${base}/ontology/call`, { method: 'POST', headers: H, body: JSON.stringify({ tool: 'no_such_tool' }) });
+    assert.equal(r.status, 400);
+    assert.equal(((await r.json()) as any).success, false);
+  });
+});

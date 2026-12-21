@@ -547,6 +547,9 @@ export class OntologyContext {
     user: Principal,
     dryRun: boolean = false
   ): { result?: Record<string, any>; plannedState?: Record<string, any>; auditEntry?: AuditLogEntry } {
+    if (!user || !Array.isArray(user.roles) || user.roles.some(r => typeof r !== 'string')) {
+      throw new Error('Principal must have a roles array of strings');
+    }
     const action = this.actionDefinitions.get(actionName);
     if (!action) {
       throw new Error(`Action ${actionName} not registered`);

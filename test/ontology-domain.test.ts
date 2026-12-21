@@ -155,3 +155,15 @@ test('Ontology Domain & Seed: seeds the Infinitum-Crypto product domain and runs
   assert.strictEqual(heldAssets.length, 1);
   assert.strictEqual(heldAssets[0].symbol, 'INF5');
 });
+
+test('executeAction rejects a malformed principal before committing any state', () => {
+  const ctx = new OntologyContext();
+  ctx.registerObjectType({ name: 'Asset', primaryKey: 'symbol', version: 1, properties: { symbol: { name: 'symbol', type: 'string', required: true }, decimals: { name: 'decimals', type: 'number' } } });
+  ctx.registerAction({ name: 'set_dec', targetObjectType: 'Asset', parameters: { d: 'number' }, execute: (obj, p) => ({ ...obj, decimals: p.d }) });
+  ctx.putObject('Asset', { symbol: 'INF5', decimals: 18 });
+  for (const bad of [undefined, null, {}, { roles: 'admin' }, { roles: [1] }] as any[]) {
+    assert.throws(() => ctx.executeAction('set_dec', 'INF5', { d: 6 }, bad), /Principal must have a roles array/);
+  }
+  assert.strictEqual(ctx.getObject('Asset', 'INF5')?.decimals, 18);
+  assert.strictEqual(ctx.auditLog.length, 0);
+});

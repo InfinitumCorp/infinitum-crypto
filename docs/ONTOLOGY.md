@@ -94,13 +94,29 @@ onto.save(); // atomic snapshot; a new process loads it through the same filePat
 ```
 
 ## Usage
-Agents interact with the `OntologyContext` instance to register entities, compute metrics, or trigger governed actions.
+
+```ts
+import { createCryptoOntology } from "./ontology-domain.js";
+
+const onto = createCryptoOntology({ filePath: "ontology.json" }); // loads snapshot if present
+const tools = onto.api.listTools();            // MCP-style descriptors
+// forward agent calls: onto.api.handleToolCall(request) -> response
+onto.save();                                   // persist objects, links, lineage, audit chain
+```
+
+Agents interact with the `OntologyContext` to register entities, compute metrics, or trigger governed actions. Prefer the `OntologyApiServer` tool surface, which applies policies on every call.
 
 ## Extension
-To add new concepts:
-1. Define the Object Type and register via `context.registerObjectType`.
-2. Define Links and Actions.
-3. Implement metrics in `MetricDefinition`.
+
+1. Define an Object Type (primary key, typed properties, metadata) and register it with `context.registerObjectType`. Changing a registered type must bump its schema version.
+2. Define Link Types with cardinality and source/target type constraints.
+3. Define governed metrics (`MetricDefinition`) with declared inputs and one canonical computation.
+4. Define Action Types with typed parameters, preconditions and a `policyCheck`; always dry-run first.
+5. Add lineage edges (source -> object/field -> metric -> consumer/agent) so impact analysis covers the new concept.
+6. Add policies with `PolicyEngine.register`. A type becomes default-deny after its first policy.
+7. Add tests next to `test/ontology-domain-module.test.ts`; the test command picks up `test/**/*.test.ts` automatically.
+
+Rules: public addresses only, never private keys or seed phrases; audit entries are append-only and hash-chained, never edit them.
 
 ## MCP-style tool descriptors
 

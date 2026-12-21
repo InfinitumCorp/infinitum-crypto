@@ -193,3 +193,11 @@ test('agent API: query, neighbours, paths and aggregation tools', () => {
   assert.match(bad.error!, /maxDepth/);
   assert.equal(api.handleToolCall({ tool: 'ontology_find_paths', arguments: {} }).success, false);
 });
+
+test('groupBy and sortBy ignore inherited Object.prototype names', () => {
+  const ctx = fixture();
+  assert.deepEqual(aggregateMetric(ctx, 'portfolio_value', { groupBy: 'constructor' }), [{ key: null, count: 4, value: 5257 }]);
+  const plain = queryObjects(ctx, 'Wallet', {}).items.map(o => o.address);
+  const sorted = queryObjects(ctx, 'Wallet', { sortBy: 'toString' }).items.map(o => o.address);
+  assert.deepEqual(sorted, plain);
+});

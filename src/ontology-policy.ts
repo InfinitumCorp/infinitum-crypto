@@ -125,11 +125,9 @@ export class PolicyEngine implements OntologyAccessGuard {
     if (!this.governs(typeName)) return { ...obj };
     const grants = this.granting(user, typeName, obj);
     if (grants.length === 0) return null;
-    const out: Record<string, any> = {};
-    for (const [k, v] of Object.entries(obj)) {
-      if (grants.some(p => !(p.hiddenColumns ?? []).includes(k))) out[k] = v;
-    }
-    return out;
+    const kept = Object.entries(obj).filter(([k]) => grants.some(p => !(p.hiddenColumns ?? []).includes(k)));
+    // fromEntries defines own properties, so a "__proto__" key is copied rather than hitting the prototype setter.
+    return Object.fromEntries(kept);
   }
 
   /** ObjectView for the query engine bound to one caller. */

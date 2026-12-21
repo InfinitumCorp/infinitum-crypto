@@ -183,3 +183,12 @@ test('policy registration rejects inherited Object.prototype names as columns', 
     assert.throws(() => engine.register({ name: 'f-' + bad, objectType: 'Wallet', roles: ['*'], rowFilters: [{ property: bad, op: 'eq', value: 1 } as any] }), /not declared|Invalid|filter/i);
   }
 });
+
+test('policy view preserves an own "__proto__" key instead of invoking the prototype setter', () => {
+  const { engine } = fixture();
+  const row = JSON.parse('{"address":"' + A1 + '","tenant":"t1","__proto__":{"polluted":true}}');
+  const out = engine.view(member('t1'), 'Wallet', row)!;
+  assert.ok(Object.prototype.hasOwnProperty.call(out, '__proto__'));
+  assert.equal(Object.getPrototypeOf(out), Object.prototype);
+  assert.equal((out as any).polluted, undefined);
+});

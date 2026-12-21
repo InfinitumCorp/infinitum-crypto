@@ -151,6 +151,8 @@ test('persistence: rejects bad snapshots without mutating existing state', () =>
       ['pk mismatch', s => { s.objects.Wallet['0xaaa'].address = '0xzzz'; }, /does not match primary key/],
       ['missing required', s => { s.objects.Asset.ETH = {}; }, /does not match primary key|Primary key/],
       ['unknown link type', s => { s.links.push({ linkTypeName: 'owns', sourceId: 'a', targetId: 'b' }); }, /Link type owns not registered/],
+      ['null audit entry', s => { s.auditLog[0] = null; }, /Audit log integrity check failed at entry 0: entry is not an object/],
+      ['non-array audit log', s => { s.auditLog = {}; }, /audit log must be an array/],
       ['tampered audit', s => { s.auditLog[1].payload.params.label = 'x'; }, /Audit log integrity check failed at entry 1/]
     ];
     for (const [name, mutate, err] of cases) {

@@ -199,8 +199,10 @@ export interface AuditVerification {
 /** Recompute the hash chain; reports the first tampered, reordered or truncated-from-the-front entry. */
 export function verifyAuditChain(log: readonly AuditLogEntry[]): AuditVerification {
   let prev = GENESIS_HASH;
+  if (!Array.isArray(log)) return { valid: false, brokenAt: 0, reason: 'audit log must be an array' };
   for (let i = 0; i < log.length; i++) {
     const e = log[i];
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return { valid: false, brokenAt: i, reason: 'entry is not an object' };
     if (e.previousHash !== prev) return { valid: false, brokenAt: i, reason: 'previousHash does not link to prior entry' };
     if (hashAuditEntry(e) !== e.currentHash) return { valid: false, brokenAt: i, reason: 'currentHash does not match entry content' };
     prev = e.currentHash;

@@ -164,6 +164,8 @@ test('persistence: rejects bad snapshots without mutating existing state', () =>
       ['unknown type', s => { s.objects.Ghost = {}; }, /unregistered object type Ghost/],
       ['pk mismatch', s => { s.objects.Wallet['0xaaa'].address = '0xzzz'; }, /does not match primary key/],
       ['missing required', s => { s.objects.Asset.ETH = {}; }, /does not match primary key|Primary key/],
+      ['property type violation', s => { s.objects.Wallet['0xaaa'].label = 42; }, /Property label of Wallet/],
+      ['invalid address value', s => { s.objects.Wallet['0xbbb'].address = 'not an address'; s.objects.Wallet['not an address'] = s.objects.Wallet['0xbbb']; delete s.objects.Wallet['0xbbb']; }, /Property address of Wallet/],
       ['unknown link type', s => { s.links.push({ linkTypeName: 'owns', sourceId: 'a', targetId: 'b' }); }, /Link type owns not registered/],
       ['non-object schemaVersions', s => { s.schemaVersions = 5; }, /schemaVersions must be an object/],
       ['non-object objects', s => { s.objects = []; }, /objects must be an object/],

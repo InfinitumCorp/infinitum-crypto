@@ -71,16 +71,17 @@ export class PolicyEngine implements OntologyAccessGuard {
       throw new Error(`Policy ${policy.name}: roles must be a non-empty array of role names`);
     }
     const props = typeDef.properties;
+    const declared = (n: string) => Object.prototype.hasOwnProperty.call(props, n);
     for (const f of policy.rowFilters ?? []) {
       validateFilter(f);
-      if (!props[f.property]) throw new Error(`Policy ${policy.name}: row filter property ${f.property} not declared on ${policy.objectType}`);
+      if (!declared(f.property)) throw new Error(`Policy ${policy.name}: row filter property ${f.property} not declared on ${policy.objectType}`);
     }
     for (const [prop, attr] of Object.entries(policy.rowMatchAttributes ?? {})) {
-      if (!props[prop]) throw new Error(`Policy ${policy.name}: row match property ${prop} not declared on ${policy.objectType}`);
+      if (!declared(prop)) throw new Error(`Policy ${policy.name}: row match property ${prop} not declared on ${policy.objectType}`);
       if (typeof attr !== 'string' || !attr) throw new Error(`Policy ${policy.name}: row match for ${prop} needs an attribute name`);
     }
     for (const c of policy.hiddenColumns ?? []) {
-      if (!props[c]) throw new Error(`Policy ${policy.name}: hidden column ${c} not declared on ${policy.objectType}`);
+      if (!declared(c)) throw new Error(`Policy ${policy.name}: hidden column ${c} not declared on ${policy.objectType}`);
       if (c === typeDef.primaryKey) throw new Error(`Policy ${policy.name}: primary key ${c} cannot be hidden`);
     }
     for (const a of policy.actions ?? []) {

@@ -173,3 +173,13 @@ test('agent API applies policies to every read tool and to actions', () => {
   assert.match(act.error!, /not writable/);
   assert.equal(call('ontology_list_policies', { objectType: 'Wallet' }).data.length, 3);
 });
+
+test('policy registration rejects inherited Object.prototype names as columns', () => {
+  const { ctx } = fixture() as any;
+  const engine = new PolicyEngine(ctx);
+  for (const bad of ['constructor', 'toString', '__proto__']) {
+    assert.throws(() => engine.register({ name: 'p-' + bad, objectType: 'Wallet', roles: ['*'], hiddenColumns: [bad] }), /not declared/);
+    assert.throws(() => engine.register({ name: 'm-' + bad, objectType: 'Wallet', roles: ['*'], rowMatchAttributes: { [bad]: 'x' } }), /not declared/);
+    assert.throws(() => engine.register({ name: 'f-' + bad, objectType: 'Wallet', roles: ['*'], rowFilters: [{ property: bad, op: 'eq', value: 1 } as any] }), /not declared|Invalid|filter/i);
+  }
+});

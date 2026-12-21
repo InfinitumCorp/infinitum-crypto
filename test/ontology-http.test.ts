@@ -36,3 +36,28 @@ test('http: wrong method on tools and unknown tool are rejected without crashing
     assert.equal(((await r.json()) as any).success, false);
   });
 });
+
+test('http: non-object arguments and null body are rejected with 400', async () => {
+  await withServer(async base => {
+    for (const body of ['null', '[]', JSON.stringify({ tool: 'x', arguments: 'str' }), JSON.stringify({ tool: 'x', arguments: [1] }), JSON.stringify({ tool: 'x', arguments: null })]) {
+      const r = await fetch(`${base}/ontology/call`, { method: 'POST', headers: H, body });
+      assert.equal(r.status, 400, body);
+    }
+  });
+});
+
+test('http: throwing authenticator -> 401 and throwing handler -> 500 without crashing', async () => {
+  const api = new OntologyApiServer(new OntologyContext());
+  (api as any).handleToolCall = () => { throw new Error('boom'); };
+  let throwAuth = true;
+  const srv = createOntologyHttpServer(api, () => { if (throwAuth) throw new Error('auth down'); return { roles: ['agent'] }; });
+  await new Promise<void>(r => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  try {
+    assert.equal((await fetch(`${base}/ontology/tools`)).status, 401);
+    throwAuth = false;
+    const r = await fetch(`${base}/ontology/call`, { method: 'POST', body: JSON.stringify({ tool: 'x' }) });
+    assert.equal(r.status, 500);
+    assert.equal((await fetch(`${base}/ontology/tools`)).status, 200);
+  } finally { srv.close(); }
+});

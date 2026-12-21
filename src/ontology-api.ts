@@ -15,7 +15,44 @@ export interface AgentToolResponse {
   auditEntry?: any;
 }
 
+export interface ToolDescriptor {
+  name: string;
+  description: string;
+  inputSchema: { type: 'object'; properties: Record<string, any>; required: string[] };
+}
+
+const STR = { type: 'string' };
+const NUM = { type: 'number' };
+const REF = { type: 'object', properties: { type: STR, id: STR }, required: ['type', 'id'] };
+const DIR = { type: 'string', enum: ['out', 'in', 'both'] };
+const tool = (name: string, description: string, properties: Record<string, any>, required: string[]): ToolDescriptor => ({
+  name, description, inputSchema: { type: 'object', properties, required }
+});
+
+/** MCP-style descriptors for every tool handled by OntologyApiServer.handleToolCall. */
+export const ONTOLOGY_TOOLS: ToolDescriptor[] = [
+  tool('ontology_get_object', 'Fetch one object by type and primary key (policy-redacted).', { typeName: STR, id: STR }, ['typeName', 'id']),
+  tool('ontology_search_objects', 'Exact-match search on one property of an object type.', { typeName: STR, propertyName: STR, value: {} }, ['typeName', 'propertyName', 'value']),
+  tool('ontology_traverse', 'Follow one link type from a start object id.', { startId: STR, linkTypeName: STR }, ['startId', 'linkTypeName']),
+  tool('ontology_compute_metric', 'Compute a governed metric for one object.', { metricName: STR, objectId: STR }, ['metricName', 'objectId']),
+  tool('ontology_execute_action', 'Run a governed action; set dryRun to plan without committing.', { actionName: STR, targetId: STR, params: { type: 'object' }, dryRun: { type: 'boolean' } }, ['actionName', 'targetId']),
+  tool('ontology_get_impact', 'List objects downstream of an upstream node.', { upstreamId: STR }, ['upstreamId']),
+  tool('ontology_field_impact', 'Field-level downstream impact with a consumer/agent summary.', { id: STR, field: STR, maxDepth: NUM }, ['id']),
+  tool('ontology_upstream', 'Field-level upstream provenance.', { id: STR, field: STR, maxDepth: NUM }, ['id']),
+  tool('ontology_query_objects', 'Filtered, sorted, paged object query.', { typeName: STR, filters: { type: 'array' }, sortBy: STR, sortDir: { type: 'string', enum: ['asc', 'desc'] }, limit: NUM, offset: NUM }, ['typeName']),
+  tool('ontology_neighbours', 'Direct neighbours of an object.', { type: STR, id: STR, direction: DIR, linkTypes: { type: 'array', items: STR } }, ['type', 'id']),
+  tool('ontology_reachable', 'Objects reachable within maxDepth hops.', { type: STR, id: STR, maxDepth: NUM, direction: DIR, linkTypes: { type: 'array', items: STR } }, ['type', 'id']),
+  tool('ontology_find_paths', 'Multi-hop paths between two objects with a depth limit.', { from: REF, to: REF, maxDepth: NUM, direction: DIR, linkTypes: { type: 'array', items: STR }, maxPaths: NUM }, ['from', 'to']),
+  tool('ontology_aggregate_metric', 'Group-by aggregation of a governed metric.', { metricName: STR, groupBy: STR, fn: { type: 'string', enum: ['sum', 'avg', 'min', 'max', 'count'] }, filters: { type: 'array' } }, ['metricName']),
+  tool('ontology_list_policies', 'List registered access policies, optionally for one object type.', { objectType: STR }, [])
+];
+
 export class OntologyApiServer {
+  /** MCP-style tool descriptors (name, description, JSON-schema input). */
+  listTools(): ToolDescriptor[] {
+    return ONTOLOGY_TOOLS.map(t => JSON.parse(JSON.stringify(t)));
+  }
+
   /**
    * policies: optional row/column policy engine. When omitted, a PolicyEngine
    * installed on the context (context.accessGuard) is used. Read tools return

@@ -101,3 +101,7 @@ To add new concepts:
 1. Define the Object Type and register via `context.registerObjectType`.
 2. Define Links and Actions.
 3. Implement metrics in `MetricDefinition`.
+
+## MCP-style tool descriptors
+
+`OntologyApiServer.listTools()` (and the exported `ONTOLOGY_TOOLS`) returns `{ name, description, inputSchema }` for every `ontology_*` tool, with JSON-schema inputs and required fields. An MCP adapter can expose these directly and forward calls to `handleToolCall`. A test checks that the list matches the tools the handler implements.

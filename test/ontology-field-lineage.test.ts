@@ -139,3 +139,18 @@ test('loadSnapshot: a failing lineage edge leaves existing objects untouched', (
   assert.throws(() => target.loadSnapshot(snap), /cycle/);
   assert.equal(target.getObject('Wallet', addrA), undefined);
 });
+
+test('loadSnapshot: malformed object/link entries are rejected with clear errors', () => {
+  const src = makeCtx();
+  const addrA = '0x' + 'a'.repeat(40);
+  src.putObject('Wallet', { address: addrA, balance: 1, label: 'x' });
+  const mk = () => src.toSnapshot() as any;
+
+  const s1 = mk(); s1.objects.Wallet[addrA] = null;
+  assert.throws(() => src.loadSnapshot(s1), /must be an object/);
+  const s2 = mk(); s2.objects.Wallet = [];
+  assert.throws(() => src.loadSnapshot(s2), /id-keyed object/);
+  const s3 = mk(); s3.links = [null];
+  assert.throws(() => src.loadSnapshot(s3), /link must be an object/);
+  assert.ok(src.getObject('Wallet', addrA));
+});

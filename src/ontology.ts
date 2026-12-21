@@ -688,12 +688,17 @@ export class OntologyContext {
     for (const [typeName, byId] of Object.entries(snapshot.objects ?? {})) {
       if (!this.objectTypes.has(typeName)) throw new Error(`Snapshot references unregistered object type ${typeName}`);
       const pk = this.objectTypes.get(typeName)!.primaryKey;
+      if (!byId || typeof byId !== 'object' || Array.isArray(byId)) throw new Error(`Snapshot objects for ${typeName} must be an id-keyed object`);
       for (const [id, obj] of Object.entries(byId)) {
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) throw new Error(`Snapshot object ${typeName} ${id} must be an object`);
         if (String(obj[pk]) !== id) throw new Error(`Snapshot object key ${id} does not match primary key of ${typeName}`);
         scratch.putObject(typeName, obj);
       }
     }
-    for (const l of snapshot.links ?? []) scratch.addLink(l.linkTypeName, l.sourceId, l.targetId);
+    for (const l of snapshot.links ?? []) {
+      if (!l || typeof l !== 'object') throw new Error('Snapshot link must be an object');
+      scratch.addLink(l.linkTypeName, l.sourceId, l.targetId);
+    }
 
     for (const e of snapshot.lineageEdges ?? []) scratch.addLineage(e);
     for (const m of this.metricDefinitions.values()) for (const e of metricLineageEdges(m)) scratch.addLineage(e);

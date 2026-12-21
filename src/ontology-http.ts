@@ -20,7 +20,8 @@ export function createOntologyHttpHandler(
 ) {
   return (req: IncomingMessage, res: ServerResponse): void => {
     const path = (req.url || '').split('?')[0];
-    const user = authenticate(req);
+    let user: ReturnType<typeof authenticate>;
+    try { user = authenticate(req); } catch { return send(res, 401, { success: false, error: 'unauthenticated' }); }
     if (!user) return send(res, 401, { success: false, error: 'unauthenticated' });
     if (req.method === 'GET' && path === '/ontology/tools') return send(res, 200, { success: true, data: api.listTools() });
     if (req.method !== 'POST' || path !== '/ontology/call') return send(res, 404, { success: false, error: 'not found' });
@@ -38,7 +39,8 @@ export function createOntologyHttpHandler(
       try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return send(res, 400, { success: false, error: 'invalid json' }); }
       if (!parsed || typeof parsed.tool !== 'string') return send(res, 400, { success: false, error: 'tool required' });
       if (parsed.arguments !== undefined && (parsed.arguments === null || typeof parsed.arguments !== 'object' || Array.isArray(parsed.arguments))) return send(res, 400, { success: false, error: 'arguments must be an object' });
-      const out = api.handleToolCall({ tool: parsed.tool, arguments: parsed.arguments ?? {}, user });
+      let out: ReturnType<typeof api.handleToolCall>;
+      try { out = api.handleToolCall({ tool: parsed.tool, arguments: parsed.arguments ?? {}, user }); } catch { return send(res, 500, { success: false, error: 'internal error' }); }
       send(res, out.success ? 200 : 400, out);
     });
   };

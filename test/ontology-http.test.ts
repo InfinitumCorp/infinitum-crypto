@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { AddressInfo } from 'node:net';
+import { OntologyApiServer } from '../src/ontology-api.js';
+import { OntologyContext } from '../src/ontology.js';
+import { createOntologyHttpServer } from '../src/ontology-http.js';
+
+async function withServer(fn: (base: string) => Promise<void>) {
+  const api = new OntologyApiServer(new OntologyContext());
+  const srv = createOntologyHttpServer(api, r => (r.headers['x-test-auth'] === 'ok' ? { roles: ['agent'] } : null));
+  await new Promise<void>(r => srv.listen(0, '127.0.0.1', r));
+  try { await fn(`http://127.0.0.1:${(srv.address() as AddressInfo).port}`); } finally { srv.close(); }
+}
+const H = { 'x-test-auth': 'ok', 'content-type': 'application/json' };
+
+test('http: tools list, auth, errors and size cap', async () => {
+  await withServer(async base => {
+    assert.equal((await fetch(`${base}/ontology/tools`)).status, 401);
+    const t = await (await fetch(`${base}/ontology/tools`, { headers: H })).json() as any;
+    assert.ok(t.data.length >= 10);
+    assert.equal((await fetch(`${base}/nope`, { headers: H })).status, 404);
+    assert.equal((await fetch(`${base}/ontology/call`, { method: 'POST', headers: H, body: '{bad' })).status, 400);
+    const u = await fetch(`${base}/ontology/call`, { method: 'POST', headers: H, body: JSON.stringify({ tool: 'x' }) });
+    assert.equal(u.status, 400);
+    const big = await fetch(`${base}/ontology/call`, { method: 'POST', headers: H, body: JSON.stringify({ tool: 'a', pad: 'x'.repeat(300000) }) }).catch(() => null);
+    assert.ok(big === null || big.status === 413);
+  });
+});

@@ -121,3 +121,6 @@ Rules: public addresses only, never private keys or seed phrases; audit entries 
 ## MCP-style tool descriptors
 
 `OntologyApiServer.listTools()` (and the exported `ONTOLOGY_TOOLS`) returns `{ name, description, inputSchema }` for every `ontology_*` tool, with JSON-schema inputs and required fields. An MCP adapter can expose these directly and forward calls to `handleToolCall`. A test checks that the list matches the tools the handler implements.
+
+## HTTP surface
+`createOntologyHttpServer(api, authenticate)` (src/ontology-http.ts) serves `GET /ontology/tools` and `POST /ontology/call`. The user always comes from `authenticate`, never the request body; bodies over 256KB get 413.

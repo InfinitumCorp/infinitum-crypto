@@ -36,3 +36,12 @@ test('http: wrong method on tools and unknown tool are rejected without crashing
     assert.equal(((await r.json()) as any).success, false);
   });
 });
+
+test('http: non-object arguments and null body are rejected with 400', async () => {
+  await withServer(async base => {
+    for (const body of ['null', '[]', JSON.stringify({ tool: 'x', arguments: 'str' }), JSON.stringify({ tool: 'x', arguments: [1] }), JSON.stringify({ tool: 'x', arguments: null })]) {
+      const r = await fetch(`${base}/ontology/call`, { method: 'POST', headers: H, body });
+      assert.equal(r.status, 400, body);
+    }
+  });
+});

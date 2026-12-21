@@ -37,6 +37,7 @@ export function createOntologyHttpHandler(
       let parsed: any;
       try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return send(res, 400, { success: false, error: 'invalid json' }); }
       if (!parsed || typeof parsed.tool !== 'string') return send(res, 400, { success: false, error: 'tool required' });
+      if (parsed.arguments !== undefined && (parsed.arguments === null || typeof parsed.arguments !== 'object' || Array.isArray(parsed.arguments))) return send(res, 400, { success: false, error: 'arguments must be an object' });
       const out = api.handleToolCall({ tool: parsed.tool, arguments: parsed.arguments ?? {}, user });
       send(res, out.success ? 200 : 400, out);
     });

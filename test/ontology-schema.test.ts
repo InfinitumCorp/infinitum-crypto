@@ -184,3 +184,19 @@ test('actions: typed params, planned state validated even in dry-run, PK immutab
   assert.equal(ctx.getObject('Wallet', '0xstolen'), undefined);
   assert.equal(ctx.auditLog.length, 0);
 });
+
+test('inherited Object.prototype names are not treated as declared properties', () => {
+  const ctx = new OntologyContext();
+  assert.throws(() => ctx.registerObjectType({
+    name: 'Bad', primaryKey: 'constructor', version: 1,
+    properties: { id: { name: 'id', type: 'string', required: true } }
+  }), /primary key constructor must be a declared property/);
+  ctx.registerObjectType({
+    name: 'Strict', primaryKey: 'id', version: 1, strict: true,
+    properties: { id: { name: 'id', type: 'string', required: true } }
+  });
+  assert.throws(() => ctx.putObject('Strict', JSON.parse('{"id":"a","constructor":"x"}')), /not declared/);
+  assert.throws(() => ctx.registerMetric({
+    name: 'm', targetObjectType: 'Strict', inputs: ['toString'], compute: () => 1
+  } as any), /not a property of Strict/);
+});

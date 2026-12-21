@@ -159,6 +159,10 @@ export interface SchemaVersionRecord {
 export const GENESIS_HASH = '0'.repeat(64);
 export const ONTOLOGY_SNAPSHOT_FORMAT = 'infinitum-ontology-snapshot/v1';
 
+function hasOwn(o: object | undefined, k: string): boolean {
+  return !!o && Object.prototype.hasOwnProperty.call(o, k);
+}
+
 /** Deterministic JSON: object keys sorted recursively so hashes are stable. */
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== 'object') {
@@ -240,7 +244,7 @@ export class OntologyContext {
       if (!prop || prop.name !== key) throw new Error(`Object type ${def.name}: property key ${key} must match its definition name`);
       if (!PROPERTY_TYPES.includes(prop.type)) throw new Error(`Object type ${def.name}: property ${key} has unknown type ${String(prop.type)}`);
     }
-    const pkProp = def.properties?.[def.primaryKey];
+    const pkProp = hasOwn(def.properties, def.primaryKey) ? def.properties[def.primaryKey] : undefined;
     if (!pkProp) throw new Error(`Object type ${def.name}: primary key ${def.primaryKey} must be a declared property`);
     if (pkProp.type === 'boolean') throw new Error(`Object type ${def.name}: primary key cannot be boolean`);
 
@@ -294,7 +298,7 @@ export class OntologyContext {
       if (!Array.isArray(def.inputs)) throw new Error(`Metric ${def.name} inputs must be an array of property names`);
       const props = this.objectTypes.get(def.targetObjectType)!.properties;
       for (const f of def.inputs) {
-        if (typeof f !== 'string' || !props[f]) {
+        if (typeof f !== 'string' || !hasOwn(props, f)) {
           throw new Error(`Metric ${def.name} input ${String(f)} is not a property of ${def.targetObjectType}`);
         }
       }
@@ -333,7 +337,7 @@ export class OntologyContext {
     }
     if (typeDef.strict) {
       for (const k of Object.keys(obj)) {
-        if (!(k in typeDef.properties)) return `Property ${k} is not declared on strict object type ${typeDef.name}`;
+        if (!hasOwn(typeDef.properties, k)) return `Property ${k} is not declared on strict object type ${typeDef.name}`;
       }
     }
     return undefined;
@@ -418,7 +422,7 @@ export class OntologyContext {
     if (edge.upstreamId === edge.downstreamId) throw new Error(`Lineage self-loop on ${edge.upstreamId}`);
     for (const field of [[edge.upstreamType, edge.upstreamField], [edge.downstreamType, edge.downstreamField]] as const) {
       const def = this.objectTypes.get(field[0]);
-      if (def && field[1] !== undefined && def.strict && !def.properties[field[1]]) {
+      if (def && field[1] !== undefined && def.strict && !hasOwn(def.properties, field[1])) {
         throw new Error(`Lineage field ${field[1]} is not a property of strict type ${field[0]}`);
       }
     }

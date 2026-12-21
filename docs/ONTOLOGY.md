@@ -25,7 +25,7 @@ Edges are `{ upstreamId, upstreamType, downstreamId, downstreamType, transformat
 - **Public addresses only.** `address` values must be a single token of at most 128 characters. Strings with whitespace (seed phrases) and 64-hex strings shaped like private keys are rejected.
 - **Registry checks.** The primary key must be a declared, non-boolean property, property keys must match their names, and `version` must be a positive integer. Registering the same definition again does nothing. Changing a definition without raising `version` is an error, and so is registering an older version. A version bump is applied only if every stored object still validates. Each bump is added as a frozen `{objectType, fromVersion, toVersion, timestamp}` record to `schemaHistory`.
 - **Links.** `addLink` requires both endpoints to exist as objects of the link's `sourceType`/`targetType` and enforces cardinality: `one-to-one` (one target per source and one source per target), `many-to-one` (one target per source), `one-to-many` (one source per target), and `many-to-many`. Adding the same link again is a no-op and returns `false`. `traverse` looks up targets only in the link's target type.
-- **Actions.** Parameters use the same type checks. An action may not change the target's primary key.
+- **Actions.** Parameters use the same type checks and are validated before preconditions run (so preconditions may rely on well-typed params). An action may not change the target's primary key.
 
 ## Audit and Persistence
 All committed actions append a deep-frozen `AuditLogEntry`. `currentHash` is SHA-256 over the canonical JSON (keys sorted) of every other field, and `previousHash` links to the prior entry (genesis = 64 zeros). `verifyAuditChain(log)` recomputes the chain and reports the first tampered, reordered or truncated entry. Dry runs never write audit entries.
@@ -52,6 +52,46 @@ Agent tools in `OntologyApiServer.handleToolCall`: `ontology_query_objects`, `on
 - **Metrics.** On a governed type, a metric runs only if no `inputs` it declares is hidden by any policy that applies to the caller. A metric that declares no inputs is denied whenever the caller has hidden columns. Aggregations count visible rows only.
 - **Agent surface.** `OntologyApiServer(context, policies?)` uses the given engine or the one installed on the context. It applies views to `ontology_get_object`, `ontology_search_objects`, `ontology_traverse`, `ontology_query_objects`, `ontology_neighbours`, `ontology_reachable` and `ontology_find_paths`, and authorizes `ontology_compute_metric` and `ontology_aggregate_metric`. `ontology_list_policies` lists the registered policies.
 - Policies are configuration, not data: register them at startup after types and actions. Snapshots do not store them.
+
+## Crypto Domain Seed (`src/ontology-domain.ts`)
+
+`createCryptoOntology({ filePath?, policies? })` returns `{ context, policies, api, save() }`: the product's real semantic layer with its definitions registered, default policies installed, the agent tool surface (`api`) wired, and (when `filePath` is given) state loaded from / saved to a snapshot file. `registerCryptoOntology(ctx)` registers only the definitions (idempotent); `installCryptoPolicies(ctx)` registers the default policies and installs the engine as `context.accessGuard`. The module never seeds rows — hosts and tests put their own data.
+
+**Object types** (all `strict: true`, `version: 1`, metadata `{ domain: 'crypto', product: 'infinitum-crypto', catalog: 'main.crypto' }`):
+
+| Type | Primary key | Properties |
+| --- | --- | --- |
+| `Wallet` | `address` (address) | `label` string, `riskScore` number, `tracked` boolean, `firstSeen` timestamp |
+| `Asset` | `symbol` (string) | `name` string (required), `decimals` number (required), `contractAddress` address, `tracked` boolean |
+| `Transaction` | `txHash` (string) | `fromAddress`, `toAddress` (address, required), `value` number (required), `assetSymbol` string, `blockNumber` number, `timestamp` timestamp |
+| `Chain` | `chainId` (number) | `name` string (required), `nativeSymbol` string |
+| `Contract` | `contractAddress` (address) | `name` string (required), `chainId` number, `verified` boolean |
+| `Portfolio` | `portfolioId` (string) | `ownerAddress` address (required), `totalValueUSD` number (required), `updatedAt` timestamp |
+
+`address` properties accept public addresses only, so seed phrases and private-key-shaped values are rejected on write.
+
+**Link types:** `Wallet-holds-Asset` (Wallet -> Asset, many-to-many), `Transaction-from-Wallet` and `Transaction-to-Wallet` (Transaction -> Wallet, many-to-one), `Asset-on-Chain` and `Contract-on-Chain` (-> Chain, many-to-one), `Portfolio-owned-by-Wallet` (Portfolio -> Wallet, many-to-one).
+
+**Metrics:** `portfolio_value` on `Portfolio` (canonical: `totalValueUSD`; inputs `['totalValueUSD']`) and `transaction_count` on `Wallet` (counts stored `Transaction` rows where the wallet is sender or recipient; inputs `['address']`).
+
+**Actions:** `label_wallet` on `Wallet` — parameter `newLabel: string`, admin-only `policyCheck`, precondition: trimmed label non-empty, at most 128 chars and different from the current label; sets `label`. `track_asset` on `Asset` — parameter `tracked: boolean`, precondition: the flag actually changes; sets `tracked`.
+
+**Lineage:** sources `source:chain-indexer` -> `Transaction` and `Wallet.address`, `source:token-registry` -> `Asset`, `source:contract-registry` -> `Contract`; `Wallet.address` -> `Portfolio.ownerAddress`; `Transaction` -> `metric:transaction_count`; `metric:portfolio_value` and `Portfolio.totalValueUSD` -> `agent:portfolio-assistant`; `metric:transaction_count` -> `consumer:wallet-activity-dashboard`. Seeded edges use the fixed timestamp `CRYPTO_LINEAGE_TIMESTAMP` so registration and snapshot reloads stay deterministic.
+
+**Default policies** (`cryptoDefaultPolicies()`): chain data is public — `wallet-read`, `asset-read`, `transaction-read`, `chain-read`, `contract-read` grant `'*'` read access; `wallet-label-admin` and `asset-track-admin` grant the actions to `admin` only. `Portfolio` is private: `portfolio-owner` grants rows to roles `portfolio-owner` / `agent` only when the caller's `wallet` attribute equals `ownerAddress` (ABAC), and `portfolio-admin` grants `admin` every row. So with the default agent principal `{ roles: ['agent'] }` no portfolio is visible until a `wallet` attribute is supplied.
+
+```ts
+import { createCryptoOntology } from './src/ontology-domain.js';
+
+const onto = createCryptoOntology({ filePath: 'data/crypto-ontology.json' });
+onto.context.putObject('Wallet', { address: '0xA11CE…', label: 'Whale 1' });
+onto.api.handleToolCall({
+  tool: 'ontology_execute_action',
+  arguments: { actionName: 'label_wallet', targetId: '0xA11CE…', params: { newLabel: 'Treasury' } },
+  user: { roles: ['admin'] }
+});
+onto.save(); // atomic snapshot; a new process loads it through the same filePath
+```
 
 ## Usage
 Agents interact with the `OntologyContext` instance to register entities, compute metrics, or trigger governed actions.

@@ -560,12 +560,8 @@ export class OntologyContext {
     // Row-level policy: the caller must see this row and be granted the action on it.
     this.accessGuard?.authorizeAction(user, actionName, action.targetObjectType, obj);
 
-    // Preconditions
-    if (action.preconditions && !action.preconditions(obj, params, this)) {
-      throw new Error(`Precondition failed for action ${actionName}`);
-    }
-
-    // Parameter type validation
+    // Parameter type validation runs before preconditions so preconditions may
+    // rely on well-typed params and a wrong type is reported as such.
     for (const [pName, expectedType] of Object.entries(action.parameters)) {
       const val = params[pName];
       if (val === undefined) {
@@ -575,6 +571,11 @@ export class OntologyContext {
       if (err) {
         throw new Error(`Parameter ${pName} expected type ${expectedType}, got ${typeof val}: ${err}`);
       }
+    }
+
+    // Preconditions
+    if (action.preconditions && !action.preconditions(obj, params, this)) {
+      throw new Error(`Precondition failed for action ${actionName}`);
     }
 
     const plannedState = action.execute({ ...obj }, params, this);

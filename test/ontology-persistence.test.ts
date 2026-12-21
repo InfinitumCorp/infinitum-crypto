@@ -159,6 +159,8 @@ test('persistence: rejects bad snapshots without mutating existing state', () =>
     const cases: [string, (s: any) => void, RegExp][] = [
       ['format', s => { s.format = 'other/v9'; }, /Unsupported ontology snapshot format/],
       ['schema version', s => { s.schemaVersions.Wallet = 1; }, /Schema version mismatch for Wallet/],
+      ['objects without schema version', s => { delete s.schemaVersions.Wallet; }, /objects for Wallet but no schema version/],
+      ['objects with schemaVersions omitted', s => { delete s.schemaVersions; }, /but no schema version/],
       ['unknown type', s => { s.objects.Ghost = {}; }, /unregistered object type Ghost/],
       ['pk mismatch', s => { s.objects.Wallet['0xaaa'].address = '0xzzz'; }, /does not match primary key/],
       ['missing required', s => { s.objects.Asset.ETH = {}; }, /does not match primary key|Primary key/],

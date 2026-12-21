@@ -694,6 +694,7 @@ export class OntologyContext {
     for (const def of this.linkTypes.values()) scratch.registerLinkType(def);
     for (const [typeName, byId] of Object.entries(snapshot.objects ?? {})) {
       if (!this.objectTypes.has(typeName)) throw new Error(`Snapshot references unregistered object type ${typeName}`);
+      if (!Object.prototype.hasOwnProperty.call(snapshot.schemaVersions ?? {}, typeName)) throw new Error(`Snapshot has objects for ${typeName} but no schema version`);
       const pk = this.objectTypes.get(typeName)!.primaryKey;
       if (!byId || typeof byId !== 'object' || Array.isArray(byId)) throw new Error(`Snapshot objects for ${typeName} must be an id-keyed object`);
       for (const [id, obj] of Object.entries(byId)) {

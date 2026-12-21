@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, existsSync, statSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -127,6 +127,18 @@ test('persistence: file round-trip restores objects, links, lineage and audit lo
     const { auditEntry } = b.executeAction('label_wallet', '0xbbb', { label: 'hot' }, { roles: ['analyst'] });
     assert.equal(auditEntry!.previousHash, a.auditLog[1].currentHash);
     assert.deepEqual(verifyAuditChain(b.auditLog), { valid: true });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('persistence: failed saveToFile leaves no temp file behind', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'onto-'));
+  try {
+    const target = join(dir, 'ontology.json');
+    mkdirSync(target); // rename onto a directory fails
+    assert.throws(() => seeded().saveToFile(target));
+    assert.deepEqual(readdirSync(dir), ['ontology.json']);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

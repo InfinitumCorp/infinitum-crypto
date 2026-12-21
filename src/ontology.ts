@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 export type PropertyType = 'string' | 'number' | 'boolean' | 'address' | 'timestamp';
@@ -721,8 +721,14 @@ export class OntologyContext {
   saveToFile(path: string): void {
     mkdirSync(dirname(path), { recursive: true });
     const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.toSnapshot(), null, 2) + '\n', { mode: 0o600 });
-    renameSync(tmp, path);
+    try {
+      writeFileSync(tmp, JSON.stringify(this.toSnapshot(), null, 2) + '\n', { mode: 0o600 });
+      renameSync(tmp, path);
+    } catch (err) {
+      // Never leave a stray temp snapshot behind when the write or rename fails.
+      try { unlinkSync(tmp); } catch { /* temp may not exist */ }
+      throw err;
+    }
   }
 
   /** Load and verify a snapshot previously written by saveToFile. */

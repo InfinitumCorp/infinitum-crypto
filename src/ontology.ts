@@ -733,6 +733,13 @@ export class OntologyContext {
 
   /** Load and verify a snapshot previously written by saveToFile. */
   loadFromFile(path: string): void {
-    this.loadSnapshot(JSON.parse(readFileSync(path, 'utf8')) as OntologySnapshot);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(readFileSync(path, 'utf8'));
+    } catch (err) {
+      if (err instanceof SyntaxError) throw new Error(`Ontology snapshot file is not valid JSON: ${err.message}`);
+      throw err;
+    }
+    this.loadSnapshot(parsed as OntologySnapshot);
   }
 }

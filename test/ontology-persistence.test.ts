@@ -183,6 +183,20 @@ test('persistence: rejects bad snapshots without mutating existing state', () =>
   }
 });
 
+test('persistence: loadFromFile reports corrupt JSON clearly and leaves state untouched', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'onto-bad-json-'));
+  try {
+    const path = join(dir, 'snap.json');
+    writeFileSync(path, '{"format": "trunc');
+    const target = seeded();
+    const before = target.toSnapshot();
+    assert.throws(() => target.loadFromFile(path), /not valid JSON/);
+    assert.deepEqual(target.toSnapshot(), before);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('canonicalJson: key order independent, rejects non-finite numbers', () => {
   assert.equal(canonicalJson({ b: 1, a: [2, { d: null, c: 'x' }] }), '{"a":[2,{"c":"x","d":null}],"b":1}');
   assert.equal(canonicalJson({ a: 1, b: undefined }), '{"a":1}');

@@ -320,12 +320,12 @@ export class OntologyContext {
   /** First schema violation of obj against def, or undefined when it conforms. */
   private objectErrors(typeDef: ObjectTypeDefinition, obj: Record<string, any>): string | undefined {
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return 'object must be a plain record';
-    const pk = obj[typeDef.primaryKey];
+    const pk = hasOwn(obj, typeDef.primaryKey) ? obj[typeDef.primaryKey] : undefined;
     if (pk === undefined || pk === null) {
       return `Primary key ${typeDef.primaryKey} missing for object of type ${typeDef.name}`;
     }
     for (const [propName, propDef] of Object.entries(typeDef.properties)) {
-      const v = obj[propName];
+      const v = hasOwn(obj, propName) ? obj[propName] : undefined;
       if (v === undefined || v === null) {
         if (propDef.required || propName === typeDef.primaryKey) {
           return `Required property ${propName} missing for object type ${typeDef.name}`;
@@ -354,7 +354,7 @@ export class OntologyContext {
   putObject(typeName: string, obj: Record<string, any>): void {
     this.validateObject(typeName, obj);
     const typeDef = this.objectTypes.get(typeName)!;
-    const pk = obj[typeDef.primaryKey];
+    const pk = hasOwn(obj, typeDef.primaryKey) ? obj[typeDef.primaryKey] : undefined;
 
     const typeMap = this.objects.get(typeName)!;
     typeMap.set(String(pk), { ...obj });
@@ -571,7 +571,7 @@ export class OntologyContext {
 
     // Parameter type validation
     for (const [pName, expectedType] of Object.entries(action.parameters)) {
-      const val = params[pName];
+      const val = params && hasOwn(params, pName) ? params[pName] : undefined;
       if (val === undefined) {
         throw new Error(`Missing parameter ${pName} for action ${actionName}`);
       }

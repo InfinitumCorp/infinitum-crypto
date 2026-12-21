@@ -200,3 +200,15 @@ test('inherited Object.prototype names are not treated as declared properties', 
     name: 'm', targetObjectType: 'Strict', inputs: ['toString'], compute: () => 1
   } as any), /not a property of Strict/);
 });
+
+test('inherited Object.prototype names do not satisfy required properties', () => {
+  const ctx = new OntologyContext();
+  ctx.registerObjectType({
+    name: 'Loose', primaryKey: 'id', version: 1,
+    properties: {
+      id: { name: 'id', type: 'string', required: true },
+      toString: { name: 'toString', type: 'string' as const, required: true }
+    }
+  });
+  assert.throws(() => ctx.putObject('Loose', { id: 'a' }), /Required property toString missing/);
+});

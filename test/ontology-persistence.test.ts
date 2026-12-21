@@ -207,6 +207,23 @@ test('persistence: loadFromFile reports corrupt JSON clearly and leaves state un
   }
 });
 
+test('persistence: loadFromFile rejects valid JSON that is not a snapshot object', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'onto-toplevel-'));
+  try {
+    const path = join(dir, 'snap.json');
+    const target = seeded();
+    target.putObject('Wallet', { address: '0xkeep' });
+    const before = target.toSnapshot();
+    for (const raw of ['null', '[]', '42', '"str"', 'true', '{}']) {
+      writeFileSync(path, raw);
+      assert.throws(() => target.loadFromFile(path), /Unsupported ontology snapshot format/, raw);
+      assert.deepEqual(target.toSnapshot(), before, `${raw}: state must be unchanged`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('canonicalJson: key order independent, rejects non-finite numbers', () => {
   assert.equal(canonicalJson({ b: 1, a: [2, { d: null, c: 'x' }] }), '{"a":[2,{"c":"x","d":null}],"b":1}');
   assert.equal(canonicalJson({ a: 1, b: undefined }), '{"a":1}');

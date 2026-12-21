@@ -695,11 +695,12 @@ export class OntologyContext {
     }
     for (const l of snapshot.links ?? []) scratch.addLink(l.linkTypeName, l.sourceId, l.targetId);
 
-    this.objects = scratch.objects;
-    this.links = scratch.links;
     for (const e of snapshot.lineageEdges ?? []) scratch.addLineage(e);
     for (const m of this.metricDefinitions.values()) for (const e of metricLineageEdges(m)) scratch.addLineage(e);
 
+    // Everything validated: commit atomically.
+    this.objects = scratch.objects;
+    this.links = scratch.links;
     this.lineageEdges = scratch.lineageEdges;
     this.auditLog = (snapshot.auditLog ?? []).map(e => deepFreeze(JSON.parse(JSON.stringify(e))));
   }

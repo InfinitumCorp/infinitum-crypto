@@ -126,3 +126,16 @@ test('field lineage: agent tools ontology_field_impact and ontology_upstream', (
   const bad = api.handleToolCall({ tool: 'ontology_upstream', arguments: { id: '' } });
   assert.equal(bad.success, false);
 });
+
+test('loadSnapshot: a failing lineage edge leaves existing objects untouched', () => {
+  const src = makeCtx();
+  const addrA = '0x' + 'a'.repeat(40);
+  src.putObject('Wallet', { address: addrA, balance: 1, label: 'x' });
+  const snap = src.toSnapshot();
+  snap.lineageEdges.push({ upstreamId: 'risk-dashboard', upstreamType: 'consumer', downstreamId: 'rpc:eth', downstreamType: 'source', transformation: 'loop', timestamp: 9 });
+
+  const target = new OntologyContext();
+  target.registerObjectType(src.objectTypes.get('Wallet')!);
+  assert.throws(() => target.loadSnapshot(snap), /cycle/);
+  assert.equal(target.getObject('Wallet', addrA), undefined);
+});

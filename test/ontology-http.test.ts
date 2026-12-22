@@ -61,3 +61,18 @@ test('http: throwing authenticator -> 401 and throwing handler -> 500 without cr
     assert.equal((await fetch(`${base}/ontology/tools`)).status, 200);
   } finally { srv.close(); }
 });
+
+test('http: body-supplied user cannot override the authenticated identity', async () => {
+  const api = new OntologyApiServer(new OntologyContext());
+  const seen: any[] = [];
+  const orig = api.handleToolCall.bind(api);
+  api.handleToolCall = (r: any) => { seen.push(r.user); return orig(r); };
+  const srv = createOntologyHttpServer(api, () => ({ roles: ['viewer'] }));
+  await new Promise<void>(r => srv.listen(0, '127.0.0.1', r));
+  try {
+    const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    await fetch(`${base}/ontology/call`, { method: 'POST', body: JSON.stringify({ tool: 'no_such_tool', user: { roles: ['admin'] } }) });
+    assert.equal(seen.length, 1);
+    assert.deepEqual(seen[0].roles, ['viewer']);
+  } finally { srv.close(); }
+});

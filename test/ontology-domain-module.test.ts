@@ -342,3 +342,12 @@ test('crypto domain agent surface: actions, lineage tools and policy listing thr
   assert.equal(unknown.success, false);
   assert.match(String(unknown.error), /Unknown tool/);
 });
+
+test('Wallet rejects private-key material as an address or as an extra property', () => {
+  const ctx = new OntologyContext();
+  registerCryptoOntology(ctx);
+  const pk = 'a'.repeat(64);
+  assert.throws(() => ctx.putObject('Wallet', { address: pk, label: 'x' }));
+  assert.throws(() => ctx.putObject('Wallet', { address: ALICE, privateKey: pk }), /not declared on strict/);
+  assert.equal(ctx.getObject('Wallet', ALICE), undefined);
+});

@@ -85,3 +85,11 @@ test('http: responses carry no-store and nosniff headers, including errors', asy
     }
   });
 });
+
+test('http: query strings are ignored for routing and non-GET/POST methods get 404', async () => {
+  await withServer(async base => {
+    assert.equal((await fetch(`${base}/ontology/tools?x=1`, { headers: H })).status, 200);
+    assert.equal((await fetch(`${base}/ontology/tools`, { method: 'PUT', headers: H })).status, 404);
+    assert.equal((await fetch(`${base}/ontology/call`, { method: 'DELETE', headers: H })).status, 404);
+  });
+});

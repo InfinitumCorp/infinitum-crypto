@@ -201,3 +201,15 @@ test('groupBy and sortBy ignore inherited Object.prototype names', () => {
   const sorted = queryObjects(ctx, 'Wallet', { sortBy: 'toString' }).items.map(o => o.address);
   assert.deepEqual(sorted, plain);
 });
+
+test('traversal rejects non-integer depth, bad maxPaths and unknown endpoints', () => {
+  const ctx = fixture();
+  const w = { type: 'Wallet', id: '0xaaa' };
+  for (const bad of [1.5, NaN, -1, Infinity]) {
+    assert.throws(() => reachable(ctx, w, bad), /maxDepth/);
+  }
+  assert.throws(() => findPaths(ctx, w, w, 2, { maxPaths: 0 }), /maxPaths/);
+  assert.throws(() => findPaths(ctx, w, w, 2, { maxPaths: 1.5 }), /maxPaths/);
+  assert.throws(() => reachable(ctx, { type: 'Wallet', id: 'nope' }, 1), /not found/);
+  assert.throws(() => findPaths(ctx, w, { type: 'Chain', id: '999' }, 2), /not found/);
+});

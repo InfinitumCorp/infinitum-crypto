@@ -23,3 +23,26 @@ test('listTools returns copies and unknown tools still fail cleanly', () => {
   assert.equal(api.listTools()[0].name, 'ontology_get_object');
   assert.equal(api.handleToolCall({ tool: 'nope', arguments: {} }).success, false);
 });
+
+test('tool names are unique and prefixed, and a missing required argument fails cleanly', () => {
+  const api = new OntologyApiServer(new OntologyContext());
+  const names = api.listTools().map(t => t.name);
+  assert.equal(new Set(names).size, names.length);
+  for (const n of names) assert.match(n, /^ontology_[a-z_]+$/);
+  const res = api.handleToolCall({ tool: 'ontology_get_object', arguments: {} });
+  assert.equal(res.success, false);
+});
+
+import { OntologyApiServer as __Srv } from '../src/ontology-api.js';
+import { OntologyContext as __Ctx } from '../src/ontology.js';
+import { test as __t } from 'node:test';
+import __assert from 'node:assert/strict';
+__t('tool calls reject wrongly typed arguments', () => {
+  const srv = new __Srv(new __Ctx());
+  const r = srv.handleToolCall({ tool: 'ontology_get_object', arguments: { typeName: 5, id: 'x' } });
+  __assert.equal(r.success, false);
+  assert_ok(r.error);
+  const r2 = srv.handleToolCall({ tool: 'ontology_reachable', arguments: { type: 'A', id: 'x', maxDepth: 'deep' } });
+  __assert.equal(r2.success, false);
+});
+function assert_ok(e?: string) { __assert.match(e || '', /must be of type string/); }

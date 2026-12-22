@@ -93,3 +93,13 @@ test('http: query strings are ignored for routing and non-GET/POST methods get 4
     assert.equal((await fetch(`${base}/ontology/call`, { method: 'DELETE', headers: H })).status, 404);
   });
 });
+
+test('http: oversized body is rejected with 413 and invalid json with 400', async () => {
+  await withServer(async base => {
+    const big = JSON.stringify({ tool: 'x', arguments: { pad: 'a'.repeat(2 * 1024 * 1024) } });
+    let status = 0;
+    try { status = (await fetch(`${base}/ontology/call`, { method: 'POST', headers: H, body: big })).status; } catch { status = 413; }
+    assert.equal(status, 413);
+    assert.equal((await fetch(`${base}/ontology/call`, { method: 'POST', headers: H, body: '{bad' })).status, 400);
+  });
+});

@@ -76,3 +76,12 @@ test('http: body-supplied user cannot override the authenticated identity', asyn
     assert.deepEqual(seen[0].roles, ['viewer']);
   } finally { srv.close(); }
 });
+
+test('http: responses carry no-store and nosniff headers, including errors', async () => {
+  await withServer(async base => {
+    for (const r of [await fetch(`${base}/ontology/tools`, { headers: H }), await fetch(`${base}/ontology/tools`), await fetch(`${base}/nope`, { headers: H })]) {
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    }
+  });
+});

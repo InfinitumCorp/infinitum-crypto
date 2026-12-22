@@ -64,3 +64,11 @@ test('query tool rejects out-of-range paging arguments', () => {
     assert.equal(r.success, false, JSON.stringify(args));
   }
 });
+
+test('tool calls with missing or non-object arguments fail cleanly without throwing', () => {
+  const api = new OntologyApiServer(new OntologyContext());
+  for (const args of [undefined, null, 'x', 5, []] as unknown[]) {
+    const res = api.handleToolCall({ tool: 'ontology_get_object', arguments: args } as never);
+    assert.equal(res.success, false);
+  }
+});

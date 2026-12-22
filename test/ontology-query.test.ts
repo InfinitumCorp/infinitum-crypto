@@ -213,3 +213,13 @@ test('traversal rejects non-integer depth, bad maxPaths and unknown endpoints', 
   assert.throws(() => reachable(ctx, { type: 'Wallet', id: 'nope' }, 1), /not found/);
   assert.throws(() => findPaths(ctx, w, { type: 'Chain', id: '999' }, 2), /not found/);
 });
+
+test('aggregateMetric: filters matching nothing yield no groups', () => {
+  const ctx = fixture();
+  for (const fn of ['sum', 'avg', 'min', 'max', 'count'] as const) {
+    assert.deepEqual(
+      aggregateMetric(ctx, 'portfolio_value', { fn, groupBy: 'owner', filters: [{ property: 'valueUsd', op: 'gt', value: 1e12 }] }),
+      []
+    );
+  }
+});

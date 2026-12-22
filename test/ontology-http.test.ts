@@ -61,3 +61,35 @@ test('http: throwing authenticator -> 401 and throwing handler -> 500 without cr
     assert.equal((await fetch(`${base}/ontology/tools`)).status, 200);
   } finally { srv.close(); }
 });
+
+test('http: body-supplied user cannot override the authenticated identity', async () => {
+  const api = new OntologyApiServer(new OntologyContext());
+  const seen: any[] = [];
+  const orig = api.handleToolCall.bind(api);
+  api.handleToolCall = (r: any) => { seen.push(r.user); return orig(r); };
+  const srv = createOntologyHttpServer(api, () => ({ roles: ['viewer'] }));
+  await new Promise<void>(r => srv.listen(0, '127.0.0.1', r));
+  try {
+    const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+    await fetch(`${base}/ontology/call`, { method: 'POST', body: JSON.stringify({ tool: 'no_such_tool', user: { roles: ['admin'] } }) });
+    assert.equal(seen.length, 1);
+    assert.deepEqual(seen[0].roles, ['viewer']);
+  } finally { srv.close(); }
+});
+
+test('http: responses carry no-store and nosniff headers, including errors', async () => {
+  await withServer(async base => {
+    for (const r of [await fetch(`${base}/ontology/tools`, { headers: H }), await fetch(`${base}/ontology/tools`), await fetch(`${base}/nope`, { headers: H })]) {
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+    }
+  });
+});
+
+test('http: query strings are ignored for routing and non-GET/POST methods get 404', async () => {
+  await withServer(async base => {
+    assert.equal((await fetch(`${base}/ontology/tools?x=1`, { headers: H })).status, 200);
+    assert.equal((await fetch(`${base}/ontology/tools`, { method: 'PUT', headers: H })).status, 404);
+    assert.equal((await fetch(`${base}/ontology/call`, { method: 'DELETE', headers: H })).status, 404);
+  });
+});

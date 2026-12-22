@@ -46,3 +46,29 @@ __t('tool calls reject wrongly typed arguments', () => {
   __assert.equal(r2.success, false);
 });
 function assert_ok(e?: string) { __assert.match(e || '', /must be of type string/); }
+
+test('tool calls enforce enum values and string array items', () => {
+  const srv = new OntologyApiServer(new OntologyContext());
+  const r = srv.handleToolCall({ tool: 'ontology_neighbours', arguments: { type: 'A', id: 'x', direction: 'sideways' } });
+  assert.equal(r.success, false);
+  assert.match(r.error || '', /must be one of: out, in, both/);
+  const r2 = srv.handleToolCall({ tool: 'ontology_neighbours', arguments: { type: 'A', id: 'x', linkTypes: ['ok', 3] } });
+  assert.equal(r2.success, false);
+  assert.match(r2.error || '', /array of string/);
+});
+
+test('query tool rejects out-of-range paging arguments', () => {
+  const srv = new OntologyApiServer(new OntologyContext());
+  for (const args of [{ limit: -1 }, { limit: 1.5 }, { offset: -3 }, { limit: 10_000_000 }]) {
+    const r = srv.handleToolCall({ tool: 'ontology_query_objects', arguments: { typeName: 'A', ...args } });
+    assert.equal(r.success, false, JSON.stringify(args));
+  }
+});
+
+test('tool calls with missing or non-object arguments fail cleanly without throwing', () => {
+  const api = new OntologyApiServer(new OntologyContext());
+  for (const args of [undefined, null, 'x', 5, []] as unknown[]) {
+    const res = api.handleToolCall({ tool: 'ontology_get_object', arguments: args } as never);
+    assert.equal(res.success, false);
+  }
+});

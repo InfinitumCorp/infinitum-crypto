@@ -56,3 +56,11 @@ test('tool calls enforce enum values and string array items', () => {
   assert.equal(r2.success, false);
   assert.match(r2.error || '', /array of string/);
 });
+
+test('query tool rejects out-of-range paging arguments', () => {
+  const srv = new OntologyApiServer(new OntologyContext());
+  for (const args of [{ limit: -1 }, { limit: 1.5 }, { offset: -3 }, { limit: 10_000_000 }]) {
+    const r = srv.handleToolCall({ tool: 'ontology_query_objects', arguments: { typeName: 'A', ...args } });
+    assert.equal(r.success, false, JSON.stringify(args));
+  }
+});

@@ -32,3 +32,17 @@ test('tool names are unique and prefixed, and a missing required argument fails 
   const res = api.handleToolCall({ tool: 'ontology_get_object', arguments: {} });
   assert.equal(res.success, false);
 });
+
+import { OntologyApiServer as __Srv } from '../src/ontology-api.js';
+import { OntologyContext as __Ctx } from '../src/ontology.js';
+import { test as __t } from 'node:test';
+import __assert from 'node:assert/strict';
+__t('tool calls reject wrongly typed arguments', () => {
+  const srv = new __Srv(new __Ctx());
+  const r = srv.handleToolCall({ tool: 'ontology_get_object', arguments: { typeName: 5, id: 'x' } });
+  __assert.equal(r.success, false);
+  assert_ok(r.error);
+  const r2 = srv.handleToolCall({ tool: 'ontology_reachable', arguments: { type: 'A', id: 'x', maxDepth: 'deep' } });
+  __assert.equal(r2.success, false);
+});
+function assert_ok(e?: string) { __assert.match(e || '', /must be of type string/); }

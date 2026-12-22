@@ -84,6 +84,12 @@ export class OntologyApiServer {
             (t === 'boolean' && typeof v !== 'boolean') || (t === 'array' && !Array.isArray(v)) ||
             (t === 'object' && (typeof v !== 'object' || Array.isArray(v)));
           if (bad) return { success: false, error: `Argument '${k}' for ${req.tool} must be of type ${t}` };
+          const en = (spec as any).enum as any[] | undefined;
+          if (en && !en.includes(v)) return { success: false, error: `Argument '${k}' for ${req.tool} must be one of: ${en.join(', ')}` };
+          const it = (spec as any).items?.type;
+          if (t === 'array' && it === 'string' && (v as any[]).some(x => typeof x !== 'string')) {
+            return { success: false, error: `Argument '${k}' for ${req.tool} must be an array of string` };
+          }
         }
       }
       const engine = this.engine();

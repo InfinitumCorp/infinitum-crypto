@@ -46,3 +46,13 @@ __t('tool calls reject wrongly typed arguments', () => {
   __assert.equal(r2.success, false);
 });
 function assert_ok(e?: string) { __assert.match(e || '', /must be of type string/); }
+
+test('tool calls enforce enum values and string array items', () => {
+  const srv = new OntologyApiServer(new OntologyContext());
+  const r = srv.handleToolCall({ tool: 'ontology_neighbours', arguments: { type: 'A', id: 'x', direction: 'sideways' } });
+  assert.equal(r.success, false);
+  assert.match(r.error || '', /must be one of: out, in, both/);
+  const r2 = srv.handleToolCall({ tool: 'ontology_neighbours', arguments: { type: 'A', id: 'x', linkTypes: ['ok', 3] } });
+  assert.equal(r2.success, false);
+  assert.match(r2.error || '', /array of string/);
+});

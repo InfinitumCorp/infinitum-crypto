@@ -23,3 +23,12 @@ test('listTools returns copies and unknown tools still fail cleanly', () => {
   assert.equal(api.listTools()[0].name, 'ontology_get_object');
   assert.equal(api.handleToolCall({ tool: 'nope', arguments: {} }).success, false);
 });
+
+test('tool names are unique and prefixed, and a missing required argument fails cleanly', () => {
+  const api = new OntologyApiServer(new OntologyContext());
+  const names = api.listTools().map(t => t.name);
+  assert.equal(new Set(names).size, names.length);
+  for (const n of names) assert.match(n, /^ontology_[a-z_]+$/);
+  const res = api.handleToolCall({ tool: 'ontology_get_object', arguments: {} });
+  assert.equal(res.success, false);
+});

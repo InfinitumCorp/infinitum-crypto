@@ -69,6 +69,14 @@ export class OntologyApiServer {
   handleToolCall(req: AgentToolRequest): AgentToolResponse {
     try {
       const user = req.user || { roles: ['agent'] };
+      const desc = ONTOLOGY_TOOLS.find(t => t.name === req.tool);
+      if (desc) {
+        for (const r of desc.inputSchema.required) {
+          if (req.arguments?.[r] === undefined || req.arguments[r] === null) {
+            return { success: false, error: `Missing required argument '${r}' for ${req.tool}` };
+          }
+        }
+      }
       const engine = this.engine();
       const view = engine?.viewFor(user);
       const see = (typeName: string, obj: Record<string, any> | undefined) => (obj ? (view ? view(typeName, obj) : obj) : null);

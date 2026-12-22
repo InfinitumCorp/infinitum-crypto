@@ -351,3 +351,13 @@ test('Wallet rejects private-key material as an address or as an extra property'
   assert.throws(() => ctx.putObject('Wallet', { address: ALICE, privateKey: pk }), /not declared on strict/);
   assert.equal(ctx.getObject('Wallet', ALICE), undefined);
 });
+
+test('track_asset precondition rejects a no-op toggle and commits nothing', () => {
+  const { context: ctx } = createCryptoOntology();
+  seedRows(ctx);
+  ctx.executeAction('track_asset', 'INF5', { tracked: true }, admin);
+  const before = ctx.auditLog.length;
+  assert.throws(() => ctx.executeAction('track_asset', 'INF5', { tracked: true }, admin), /Precondition failed/);
+  assert.equal(ctx.auditLog.length, before);
+  assert.equal(ctx.getObject('Asset', 'INF5')!.tracked, true);
+});

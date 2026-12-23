@@ -103,3 +103,17 @@ test('http: oversized body is rejected with 413 and invalid json with 400', asyn
     assert.equal((await fetch(`${base}/ontology/call`, { method: 'POST', headers: H, body: '{bad' })).status, 400);
   });
 });
+
+test('http: tools route ignores query string and a throwing authenticator yields 401', async () => {
+  await withServer(async base => {
+    const r = await fetch(`${base}/ontology/tools?x=1`, { headers: H });
+    assert.equal(r.status, 200);
+  });
+  const api = new OntologyApiServer(new OntologyContext());
+  const srv = createOntologyHttpServer(api, () => { throw new Error('boom'); });
+  await new Promise<void>(r => srv.listen(0, '127.0.0.1', r));
+  try {
+    const res = await fetch(`http://127.0.0.1:${(srv.address() as AddressInfo).port}/ontology/tools`);
+    assert.equal(res.status, 401);
+  } finally { srv.close(); }
+});

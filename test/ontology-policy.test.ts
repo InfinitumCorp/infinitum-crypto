@@ -192,3 +192,20 @@ test('policy view preserves an own "__proto__" key instead of invoking the proto
   assert.equal(Object.getPrototypeOf(out), Object.prototype);
   assert.equal((out as any).polluted, undefined);
 });
+
+test('policy registration rejects bad names, duplicates, unknown types and undeclared properties', () => {
+  const ctx = new OntologyContext();
+  ctx.registerObjectType({
+    name: 'Asset', primaryKey: 'symbol', version: 1,
+    properties: { symbol: { name: 'symbol', type: 'string', required: true } }
+  });
+  const engine = new PolicyEngine(ctx);
+  const ok = { name: 'p1', objectType: 'Asset', roles: ['*'] };
+  assert.throws(() => engine.register({ ...ok, name: '1bad' }), /name/);
+  assert.throws(() => engine.register({ ...ok, objectType: 'Nope' }), /not registered/);
+  assert.throws(() => engine.register({ ...ok, roles: [] }), /roles/);
+  assert.throws(() => engine.register({ ...ok, rowMatchAttributes: { ghost: 'a' } }), /not declared/);
+  engine.register(ok);
+  assert.throws(() => engine.register(ok), /already registered/);
+  assert.equal(engine.list('Asset').length, 1);
+});

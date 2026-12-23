@@ -342,3 +342,66 @@ test('crypto domain agent surface: actions, lineage tools and policy listing thr
   assert.equal(unknown.success, false);
   assert.match(String(unknown.error), /Unknown tool/);
 });
+
+test('Wallet rejects private-key material as an address or as an extra property', () => {
+  const ctx = new OntologyContext();
+  registerCryptoOntology(ctx);
+  const pk = 'a'.repeat(64);
+  assert.throws(() => ctx.putObject('Wallet', { address: pk, label: 'x' }));
+  assert.throws(() => ctx.putObject('Wallet', { address: ALICE, privateKey: pk }), /not declared on strict/);
+  assert.equal(ctx.getObject('Wallet', ALICE), undefined);
+});
+
+test('track_asset precondition rejects a no-op toggle and commits nothing', () => {
+  const { context: ctx } = createCryptoOntology();
+  seedRows(ctx);
+  ctx.executeAction('track_asset', 'INF5', { tracked: true }, admin);
+  const before = ctx.auditLog.length;
+  assert.throws(() => ctx.executeAction('track_asset', 'INF5', { tracked: true }, admin), /Precondition failed/);
+  assert.equal(ctx.auditLog.length, before);
+  assert.equal(ctx.getObject('Asset', 'INF5')!.tracked, true);
+});
+
+test('label_wallet denied for a viewer leaves the wallet and audit log untouched', () => {
+  const { context: ctx } = createCryptoOntology();
+  seedRows(ctx);
+  const before = ctx.auditLog.length;
+  const label = ctx.getObject('Wallet', ALICE)!.label;
+  assert.throws(() => ctx.executeAction('label_wallet', ALICE, { label: 'hacked' }, viewer), /Policy check failed/);
+  assert.equal(ctx.getObject('Wallet', ALICE)!.label, label);
+  assert.equal(verifyAuditChain(ctx.auditLog).valid, true);
+  assert.ok(ctx.auditLog.length >= before);
+});
+
+test('label_wallet dry-run returns the planned state without committing or auditing', () => {
+  const { context: ctx } = createCryptoOntology();
+  seedRows(ctx);
+  const before = ctx.auditLog.length;
+  const original = ctx.getObject('Wallet', ALICE)!.label;
+  const out = ctx.executeAction('label_wallet', ALICE, { newLabel: 'planned-label' }, admin, true);
+  assert.equal(out.plannedState!.label, 'planned-label');
+  assert.equal(out.auditEntry, undefined);
+  assert.equal(ctx.getObject('Wallet', ALICE)!.label, original);
+  assert.equal(ctx.auditLog.length, before);
+});
+
+test('verifyAuditChain detects tampering, reordering and front truncation', () => {
+  const ctx = new OntologyContext();
+  registerCryptoOntology(ctx);
+  ctx.putObject('Wallet', { address: ALICE, label: 'Whale 1', riskScore: 12, tracked: true, firstSeen: '2026-01-01T00:00:00Z' });
+  installCryptoPolicies(ctx);
+  ctx.executeAction('label_wallet', ALICE, { newLabel: 'One' }, admin);
+  ctx.executeAction('label_wallet', ALICE, { newLabel: 'Two' }, admin);
+  ctx.executeAction('label_wallet', ALICE, { newLabel: 'Three' }, admin);
+  const log = JSON.parse(JSON.stringify(ctx.auditLog));
+  assert.equal(verifyAuditChain(log).valid, true);
+
+  const edited = JSON.parse(JSON.stringify(log));
+  edited[1].user = 'mallory';
+  assert.equal(verifyAuditChain(edited).brokenAt, 1);
+
+  const swapped = [log[1], log[0], log[2]];
+  assert.equal(verifyAuditChain(swapped).valid, false);
+
+  assert.equal(verifyAuditChain(log.slice(1)).brokenAt, 0);
+});

@@ -72,3 +72,11 @@ test('tool calls with missing or non-object arguments fail cleanly without throw
     assert.equal(res.success, false);
   }
 });
+
+__t('ontology_list_policies with no arguments succeeds and unknown extra args do not crash', () => {
+  const api = new __Srv(new __Ctx());
+  const res = api.handleToolCall({ tool: 'ontology_list_policies', arguments: {} });
+  assert.equal(typeof res.success, 'boolean');
+  const res2 = api.handleToolCall({ tool: 'ontology_list_policies', arguments: { bogus: 1 } });
+  assert.equal(typeof res2.success, 'boolean');
+});

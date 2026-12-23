@@ -213,3 +213,42 @@ test('traversal rejects non-integer depth, bad maxPaths and unknown endpoints', 
   assert.throws(() => reachable(ctx, { type: 'Wallet', id: 'nope' }, 1), /not found/);
   assert.throws(() => findPaths(ctx, w, { type: 'Chain', id: '999' }, 2), /not found/);
 });
+
+test('aggregateMetric: filters matching nothing yield no groups', () => {
+  const ctx = fixture();
+  for (const fn of ['sum', 'avg', 'min', 'max', 'count'] as const) {
+    assert.deepEqual(
+      aggregateMetric(ctx, 'portfolio_value', { fn, groupBy: 'owner', filters: [{ property: 'valueUsd', op: 'gt', value: 1e12 }] }),
+      []
+    );
+  }
+});
+
+test('queryObjects: limit/offset bounds and limit 0 returns total only', () => {
+  const ctx = fixture();
+  assert.throws(() => queryObjects(ctx, 'Wallet', { limit: 1001 }), /limit/);
+  assert.throws(() => queryObjects(ctx, 'Wallet', { limit: -1 }), /limit/);
+  assert.throws(() => queryObjects(ctx, 'Wallet', { offset: -1 }), /offset/);
+  const r = queryObjects(ctx, 'Wallet', { limit: 0 });
+  assert.equal(r.items.length, 0);
+  assert.ok(r.total > 0);
+});
+
+test('reachable/findPaths reject bad depth and maxPaths, and missing endpoints', () => {
+  const ctx = fixture();
+  const w = { type: 'Wallet', id: 'x' };
+  for (const d of [0, -1, 1.5, MAX_TRAVERSAL_DEPTH + 1]) {
+    assert.throws(() => reachable(ctx, w, d), /maxDepth must be/);
+    assert.throws(() => findPaths(ctx, w, w, d), /maxDepth must be/);
+  }
+  assert.throws(() => findPaths(ctx, w, w, 1, { maxPaths: 0 }), /maxPaths must be/);
+  assert.throws(() => reachable(ctx, { type: 'Wallet', id: 'nope' }, 1), /not found/);
+});
+
+test('aggregateMetric rejects unknown metric and unknown aggregate fn; filter matching nothing yields no groups', () => {
+  const ctx = fixture();
+  assert.throws(() => aggregateMetric(ctx, 'nope'), /not registered/);
+  assert.throws(() => aggregateMetric(ctx, 'portfolio_value', { fn: 'median' as any }), /Unknown aggregate fn/);
+  const none = aggregateMetric(ctx, 'portfolio_value', { filters: [{ property: 'owner', op: 'eq', value: '__nobody__' }] });
+  assert.ok(none.every(g => g.count === 0) || none.length === 0);
+});

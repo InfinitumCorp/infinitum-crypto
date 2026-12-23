@@ -70,3 +70,11 @@ test('crypto e2e: unknown tool name fails without throwing or auditing', () => {
   assert.equal(res.success, false);
   assert.equal(ctx.auditLog.length, before);
 });
+
+test('crypto e2e: field impact for an unknown node returns no hops without crashing', () => {
+  const { agentApi } = createCryptoOntology() as any;
+  const api = agentApi ?? (createCryptoOntology() as any).api;
+  const res = api.handleToolCall({ tool: 'ontology_field_impact', arguments: { id: 'NoSuchType', field: 'x' }, principal: admin });
+  assert.equal(typeof res.success, 'boolean');
+  if (res.success) assert.deepEqual(res.data.hops, []);
+});

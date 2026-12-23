@@ -24,3 +24,12 @@ test('validateFilter rejects malformed filters', () => {
   assert.throws(() => validateFilter({ property: 'a', op: 'prefix', value: 1 }), /string/);
   assert.throws(() => validateFilter({ property: 'a', op: 'gt', value: true }), /number or string/);
 });
+
+test('matchesFilter: string range comparisons and neq on missing property', () => {
+  const o = { name: 'beta' };
+  assert.equal(matchesFilter(o, { property: 'name', op: 'gt', value: 'alpha' }), true);
+  assert.equal(matchesFilter(o, { property: 'name', op: 'lte', value: 'alpha' }), false);
+  assert.equal(matchesFilter(o, { property: 'name', op: 'gte', value: 'beta' }), true);
+  assert.equal(matchesFilter(o, { property: 'missing', op: 'neq', value: 'x' }), true);
+  assert.equal(matchesFilter(o, { property: 'name', op: 'neq', value: 'beta' }), false);
+});

@@ -384,3 +384,24 @@ test('label_wallet dry-run returns the planned state without committing or audit
   assert.equal(ctx.getObject('Wallet', ALICE)!.label, original);
   assert.equal(ctx.auditLog.length, before);
 });
+
+test('verifyAuditChain detects tampering, reordering and front truncation', () => {
+  const ctx = new OntologyContext();
+  registerCryptoOntology(ctx);
+  ctx.putObject('Wallet', { address: ALICE, label: 'Whale 1', riskScore: 12, tracked: true, firstSeen: '2026-01-01T00:00:00Z' });
+  installCryptoPolicies(ctx);
+  ctx.executeAction('label_wallet', ALICE, { newLabel: 'One' }, admin);
+  ctx.executeAction('label_wallet', ALICE, { newLabel: 'Two' }, admin);
+  ctx.executeAction('label_wallet', ALICE, { newLabel: 'Three' }, admin);
+  const log = JSON.parse(JSON.stringify(ctx.auditLog));
+  assert.equal(verifyAuditChain(log).valid, true);
+
+  const edited = JSON.parse(JSON.stringify(log));
+  edited[1].user = 'mallory';
+  assert.equal(verifyAuditChain(edited).brokenAt, 1);
+
+  const swapped = [log[1], log[0], log[2]];
+  assert.equal(verifyAuditChain(swapped).valid, false);
+
+  assert.equal(verifyAuditChain(log.slice(1)).brokenAt, 0);
+});

@@ -263,3 +263,15 @@ test('queryObjects: multiple filters combine with AND', () => {
     filters: [{ property: 'riskScore', op: 'lt', value: 20 }, { property: 'riskScore', op: 'gt', value: 50 }]
   }).total, 0);
 });
+
+test('aggregateMetric: view hides rows from aggregation and filters narrow groups', () => {
+  const ctx = fixture();
+  const all = aggregateMetric(ctx, 'portfolio_value', { fn: 'count' })[0];
+  const hidden = aggregateMetric(ctx, 'portfolio_value', { fn: 'count', view: () => null });
+  assert.deepEqual(hidden, []);
+  const some = aggregateMetric(ctx, 'portfolio_value', {
+    fn: 'count',
+    view: (_t, o) => (o.owner === undefined ? null : o)
+  });
+  assert.ok(some.reduce((n, g) => n + g.count, 0) <= all.count);
+});

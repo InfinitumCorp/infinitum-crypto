@@ -223,3 +223,13 @@ test('aggregateMetric: filters matching nothing yield no groups', () => {
     );
   }
 });
+
+test('queryObjects: limit/offset bounds and limit 0 returns total only', () => {
+  const ctx = fixture();
+  assert.throws(() => queryObjects(ctx, 'Wallet', { limit: 1001 }), /limit/);
+  assert.throws(() => queryObjects(ctx, 'Wallet', { limit: -1 }), /limit/);
+  assert.throws(() => queryObjects(ctx, 'Wallet', { offset: -1 }), /offset/);
+  const r = queryObjects(ctx, 'Wallet', { limit: 0 });
+  assert.equal(r.items.length, 0);
+  assert.ok(r.total > 0);
+});

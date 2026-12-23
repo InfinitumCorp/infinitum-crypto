@@ -372,3 +372,15 @@ test('label_wallet denied for a viewer leaves the wallet and audit log untouched
   assert.equal(verifyAuditChain(ctx.auditLog).valid, true);
   assert.ok(ctx.auditLog.length >= before);
 });
+
+test('label_wallet dry-run returns the planned state without committing or auditing', () => {
+  const { context: ctx } = createCryptoOntology();
+  seedRows(ctx);
+  const before = ctx.auditLog.length;
+  const original = ctx.getObject('Wallet', ALICE)!.label;
+  const out = ctx.executeAction('label_wallet', ALICE, { newLabel: 'planned-label' }, admin, true);
+  assert.equal(out.plannedState!.label, 'planned-label');
+  assert.equal(out.auditEntry, undefined);
+  assert.equal(ctx.getObject('Wallet', ALICE)!.label, original);
+  assert.equal(ctx.auditLog.length, before);
+});

@@ -33,3 +33,11 @@ test('matchesFilter: string range comparisons and neq on missing property', () =
   assert.equal(matchesFilter(o, { property: 'missing', op: 'neq', value: 'x' }), true);
   assert.equal(matchesFilter(o, { property: 'name', op: 'neq', value: 'beta' }), false);
 });
+
+test('matchesFilter: gte/lte boundaries and empty in-list', () => {
+  const o = { a: 5 };
+  assert.equal(matchesFilter(o, { property: 'a', op: 'gte', value: 5 }), true);
+  assert.equal(matchesFilter(o, { property: 'a', op: 'lte', value: 5 }), true);
+  assert.equal(matchesFilter(o, { property: 'a', op: 'gt', value: 5 }), false);
+  assert.equal(matchesFilter(o, { property: 'a', op: 'in', value: [] }), false);
+});

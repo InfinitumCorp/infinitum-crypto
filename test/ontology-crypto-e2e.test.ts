@@ -61,3 +61,12 @@ test('crypto e2e: an agent driven only by listTools can discover, query, plan, a
   assert.equal(ctx.auditLog.length, before + 1);
   assert.equal(verifyAuditChain(ctx.auditLog).valid, true);
 });
+
+test('crypto e2e: unknown tool name fails without throwing or auditing', () => {
+  const { context: ctx, api } = createCryptoOntology();
+  seed(ctx);
+  const before = ctx.auditLog.length;
+  const res = api.handleToolCall({ tool: 'ontology_does_not_exist', arguments: {}, user: admin });
+  assert.equal(res.success, false);
+  assert.equal(ctx.auditLog.length, before);
+});

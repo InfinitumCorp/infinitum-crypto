@@ -233,3 +233,14 @@ test('queryObjects: limit/offset bounds and limit 0 returns total only', () => {
   assert.equal(r.items.length, 0);
   assert.ok(r.total > 0);
 });
+
+test('reachable/findPaths reject bad depth and maxPaths, and missing endpoints', () => {
+  const ctx = fixture();
+  const w = { type: 'Wallet', id: 'x' };
+  for (const d of [0, -1, 1.5, MAX_TRAVERSAL_DEPTH + 1]) {
+    assert.throws(() => reachable(ctx, w, d), /maxDepth must be/);
+    assert.throws(() => findPaths(ctx, w, w, d), /maxDepth must be/);
+  }
+  assert.throws(() => findPaths(ctx, w, w, 1, { maxPaths: 0 }), /maxPaths must be/);
+  assert.throws(() => reachable(ctx, { type: 'Wallet', id: 'nope' }, 1), /not found/);
+});

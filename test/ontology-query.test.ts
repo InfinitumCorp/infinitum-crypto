@@ -275,3 +275,12 @@ test('aggregateMetric: view hides rows from aggregation and filters narrow group
   });
   assert.ok(some.reduce((n, g) => n + g.count, 0) <= all.count);
 });
+
+test('queryObjects: limit and offset page results while total stays full', () => {
+  const ctx = fixture();
+  const all = queryObjects(ctx, 'Wallet', {});
+  const page = queryObjects(ctx, 'Wallet', { limit: 1, offset: 1 });
+  assert.equal(page.total, all.total);
+  assert.equal(page.items.length, 1);
+  assert.deepEqual(page.items[0], all.items[1]);
+});

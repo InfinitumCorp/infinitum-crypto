@@ -284,3 +284,11 @@ test('queryObjects: limit and offset page results while total stays full', () =>
   assert.equal(page.items.length, 1);
   assert.deepEqual(page.items[0], all.items[1]);
 });
+
+test('queryObjects: offset beyond total returns empty items with full total', () => {
+  const ctx = fixture();
+  const all = queryObjects(ctx, 'Wallet', {});
+  const page = queryObjects(ctx, 'Wallet', { offset: 1000 });
+  assert.equal(page.total, all.total);
+  assert.deepEqual(page.items, []);
+});

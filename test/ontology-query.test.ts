@@ -292,3 +292,12 @@ test('queryObjects: offset beyond total returns empty items with full total', ()
   assert.equal(page.total, all.total);
   assert.deepEqual(page.items, []);
 });
+
+test('queryObjects: ascending string sort and empty-result filter', () => {
+  const ctx = fixture();
+  const asc = queryObjects(ctx, 'Wallet', { sortBy: 'address', sortDir: 'asc' });
+  assert.deepEqual(asc.items.map(w => w.address), ['0xaaa', '0xbbb', '0xccc']);
+  const none = queryObjects(ctx, 'Wallet', { filters: [{ property: 'riskScore', op: 'gt', value: 1000 }] });
+  assert.equal(none.total, 0);
+  assert.deepEqual(none.items, []);
+});

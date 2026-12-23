@@ -124,3 +124,14 @@ test('toSnapshot preserves an object type literally named __proto__', () => {
   assert.equal(Object.keys(snap.schemaVersions).includes('__proto__'), true);
   assert.equal(Object.keys(snap.objects).includes('__proto__'), true);
 });
+
+test('listTools returns defensive copies; mutating them does not alter the tool surface', () => {
+  const server = new OntologyApiServer(new OntologyContext());
+  const first = server.listTools();
+  const n = first.length;
+  first[0].name = 'tampered';
+  first.pop();
+  const second = server.listTools();
+  assert.equal(second.length, n);
+  assert.notEqual(second[0].name, 'tampered');
+});

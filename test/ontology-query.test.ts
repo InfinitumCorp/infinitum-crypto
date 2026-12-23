@@ -252,3 +252,14 @@ test('aggregateMetric rejects unknown metric and unknown aggregate fn; filter ma
   const none = aggregateMetric(ctx, 'portfolio_value', { filters: [{ property: 'owner', op: 'eq', value: '__nobody__' }] });
   assert.ok(none.every(g => g.count === 0) || none.length === 0);
 });
+
+test('queryObjects: multiple filters combine with AND', () => {
+  const ctx = fixture();
+  const r = queryObjects(ctx, 'Wallet', {
+    filters: [{ property: 'riskScore', op: 'gte', value: 40 }, { property: 'label', op: 'exists' }]
+  });
+  assert.deepEqual(r.items.map(w => w.address), ['0xbbb']);
+  assert.equal(queryObjects(ctx, 'Wallet', {
+    filters: [{ property: 'riskScore', op: 'lt', value: 20 }, { property: 'riskScore', op: 'gt', value: 50 }]
+  }).total, 0);
+});

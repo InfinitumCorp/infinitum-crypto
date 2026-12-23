@@ -89,3 +89,9 @@ test('every required tool parameter is declared in its schema properties and nam
     for (const r of t.inputSchema.required) assert.ok(r in t.inputSchema.properties, `${t.name}.${r}`);
   }
 });
+
+test('execute_action descriptor exposes dryRun as boolean and requires only actionName and targetId', () => {
+  const t = new OntologyApiServer(new OntologyContext()).listTools().find(x => x.name === 'ontology_execute_action')!;
+  assert.equal(t.inputSchema.properties.dryRun.type, 'boolean');
+  assert.deepEqual(t.inputSchema.required, ['actionName', 'targetId']);
+});

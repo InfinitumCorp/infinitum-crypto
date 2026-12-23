@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { matchesFilter, validateFilter } from '../src/ontology-query.js';
+
+test('matchesFilter: missing, inherited and mismatched-type values', () => {
+  const o = { a: 5, s: 'Hello', n: null };
+  assert.equal(matchesFilter(o, { property: 'constructor', op: 'exists' }), false);
+  assert.equal(matchesFilter(o, { property: 'n', op: 'exists' }), false);
+  assert.equal(matchesFilter(o, { property: 'a', op: 'exists', value: false }), false);
+  assert.equal(matchesFilter(o, { property: 'zz', op: 'exists', value: false }), true);
+  assert.equal(matchesFilter(o, { property: 'a', op: 'gt', value: '1' }), false);
+  assert.equal(matchesFilter(o, { property: 'zz', op: 'lt', value: 1 }), false);
+  assert.equal(matchesFilter(o, { property: 's', op: 'contains', value: 'ELL' }), true);
+  assert.equal(matchesFilter(o, { property: 's', op: 'prefix', value: 'hel' }), false);
+  assert.equal(matchesFilter(o, { property: 'a', op: 'in', value: [1, 5] }), true);
+  assert.equal(matchesFilter(o, { property: 'zz', op: 'neq', value: 1 }), true);
+});
+
+test('validateFilter rejects malformed filters', () => {
+  assert.throws(() => validateFilter(null as any), /property name/);
+  assert.throws(() => validateFilter({ property: '', op: 'eq' }), /property name/);
+  assert.throws(() => validateFilter({ property: 'a', op: 'like' as any }), /Unknown filter op/);
+  assert.throws(() => validateFilter({ property: 'a', op: 'in', value: 1 }), /array/);
+  assert.throws(() => validateFilter({ property: 'a', op: 'prefix', value: 1 }), /string/);
+  assert.throws(() => validateFilter({ property: 'a', op: 'gt', value: true }), /number or string/);
+});

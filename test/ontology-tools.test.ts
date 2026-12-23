@@ -80,3 +80,12 @@ __t('ontology_list_policies with no arguments succeeds and unknown extra args do
   const res2 = api.handleToolCall({ tool: 'ontology_list_policies', arguments: { bogus: 1 } });
   assert.equal(typeof res2.success, 'boolean');
 });
+
+test('every required tool parameter is declared in its schema properties and names are unique', () => {
+  const tools = new OntologyApiServer(new OntologyContext()).listTools();
+  assert.equal(new Set(tools.map(t => t.name)).size, tools.length);
+  for (const t of tools) {
+    assert.ok(t.description.length > 0, t.name);
+    for (const r of t.inputSchema.required) assert.ok(r in t.inputSchema.properties, `${t.name}.${r}`);
+  }
+});

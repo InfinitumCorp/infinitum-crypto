@@ -405,3 +405,13 @@ test('verifyAuditChain detects tampering, reordering and front truncation', () =
 
   assert.equal(verifyAuditChain(log.slice(1)).brokenAt, 0);
 });
+
+test('track_asset can untrack a tracked asset and the audit chain stays valid', () => {
+  const { context: ctx } = createCryptoOntology();
+  seedRows(ctx);
+  ctx.executeAction('track_asset', 'INF5', { tracked: true }, admin);
+  ctx.executeAction('track_asset', 'INF5', { tracked: false }, admin);
+  assert.equal(ctx.getObject('Asset', 'INF5')!.tracked, false);
+  assert.equal(ctx.auditLog.length, 2);
+  assert.deepEqual(verifyAuditChain(ctx.auditLog), { valid: true });
+});

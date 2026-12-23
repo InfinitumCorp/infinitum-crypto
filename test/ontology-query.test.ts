@@ -244,3 +244,11 @@ test('reachable/findPaths reject bad depth and maxPaths, and missing endpoints',
   assert.throws(() => findPaths(ctx, w, w, 1, { maxPaths: 0 }), /maxPaths must be/);
   assert.throws(() => reachable(ctx, { type: 'Wallet', id: 'nope' }, 1), /not found/);
 });
+
+test('aggregateMetric rejects unknown metric and unknown aggregate fn; filter matching nothing yields no groups', () => {
+  const ctx = fixture();
+  assert.throws(() => aggregateMetric(ctx, 'nope'), /not registered/);
+  assert.throws(() => aggregateMetric(ctx, 'portfolio_value', { fn: 'median' as any }), /Unknown aggregate fn/);
+  const none = aggregateMetric(ctx, 'portfolio_value', { filters: [{ property: 'owner', op: 'eq', value: '__nobody__' }] });
+  assert.ok(none.every(g => g.count === 0) || none.length === 0);
+});

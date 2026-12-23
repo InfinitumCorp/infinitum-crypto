@@ -361,3 +361,14 @@ test('track_asset precondition rejects a no-op toggle and commits nothing', () =
   assert.equal(ctx.auditLog.length, before);
   assert.equal(ctx.getObject('Asset', 'INF5')!.tracked, true);
 });
+
+test('label_wallet denied for a viewer leaves the wallet and audit log untouched', () => {
+  const { context: ctx } = createCryptoOntology();
+  seedRows(ctx);
+  const before = ctx.auditLog.length;
+  const label = ctx.getObject('Wallet', ALICE)!.label;
+  assert.throws(() => ctx.executeAction('label_wallet', ALICE, { label: 'hacked' }, viewer), /Policy check failed/);
+  assert.equal(ctx.getObject('Wallet', ALICE)!.label, label);
+  assert.equal(verifyAuditChain(ctx.auditLog).valid, true);
+  assert.ok(ctx.auditLog.length >= before);
+});

@@ -434,3 +434,10 @@ test('crypto domain: track_asset no-op is rejected by its precondition without a
   assert.equal(ctx.auditLog.length, 0);
   assert.equal(ctx.getObject('Asset', 'INF5')?.tracked, false);
 });
+
+test('crypto agent API rejects an unknown tool name without throwing', () => {
+  const { api } = createCryptoOntology();
+  const res = api.handleToolCall({ tool: 'ontology_does_not_exist', arguments: {} });
+  assert.equal(res.success, false);
+  assert.ok(res.error);
+});

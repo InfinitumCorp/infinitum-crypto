@@ -231,3 +231,13 @@ test('canonicalJson: key order independent, rejects non-finite numbers', () => {
   assert.equal(canonicalJson({ a: 1, b: undefined }), '{"a":1}');
   assert.throws(() => canonicalJson({ a: NaN }), /Non-finite/);
 });
+
+test('verifyAuditChain rejects non-array logs and non-object entries', () => {
+  const notArray = verifyAuditChain('nope' as any);
+  assert.equal(notArray.valid, false);
+  assert.equal(notArray.brokenAt, 0);
+  const badEntry = verifyAuditChain([null as any]);
+  assert.equal(badEntry.valid, false);
+  assert.equal(badEntry.reason, 'entry is not an object');
+  assert.deepEqual(verifyAuditChain([]), { valid: true });
+});

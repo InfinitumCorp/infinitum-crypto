@@ -95,3 +95,16 @@ test('execute_action descriptor exposes dryRun as boolean and requires only acti
   assert.equal(t.inputSchema.properties.dryRun.type, 'boolean');
   assert.deepEqual(t.inputSchema.required, ['actionName', 'targetId']);
 });
+
+test('handleToolCall rejects bad enum, non-finite number and non-string array items', () => {
+  const api = new OntologyApiServer(new OntologyContext());
+  const e1 = api.handleToolCall({ tool: 'ontology_aggregate_metric', arguments: { metricName: 'm', fn: 'median' } });
+  assert.equal(e1.success, false);
+  assert.match(e1.error!, /must be one of/);
+  const e2 = api.handleToolCall({ tool: 'ontology_field_impact', arguments: { id: 'x', maxDepth: Infinity } });
+  assert.equal(e2.success, false);
+  assert.match(e2.error!, /must be of type number/);
+  const e3 = api.handleToolCall({ tool: 'ontology_neighbours', arguments: { type: 'Wallet', id: 'x', linkTypes: ['ok', 5] } });
+  assert.equal(e3.success, false);
+  assert.match(e3.error!, /array of string/);
+});

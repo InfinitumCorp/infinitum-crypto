@@ -415,3 +415,11 @@ test('track_asset can untrack a tracked asset and the audit chain stays valid', 
   assert.equal(ctx.auditLog.length, 2);
   assert.deepEqual(verifyAuditChain(ctx.auditLog), { valid: true });
 });
+
+test('dry-run of label_wallet does not append to the audit log', () => {
+  const { context: ctx } = createCryptoOntology();
+  seedRows(ctx);
+  const before = ctx.auditLog.length;
+  ctx.executeAction('label_wallet', ALICE, { newLabel: 'Dry' }, admin, { dryRun: true } as any);
+  assert.equal(ctx.auditLog.length, before);
+});

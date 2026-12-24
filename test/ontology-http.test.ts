@@ -117,3 +117,18 @@ test('http: tools route ignores query string and a throwing authenticator yields
     assert.equal(res.status, 401);
   } finally { srv.close(); }
 });
+
+test('http: every listed tool descriptor has unique name, description and object input schema', async () => {
+  await withServer(async base => {
+    const t = await (await fetch(`${base}/ontology/tools`, { headers: H })).json() as any;
+    const names = t.data.map((d: any) => d.name);
+    assert.equal(new Set(names).size, names.length);
+    for (const d of t.data) {
+      assert.equal(typeof d.name, 'string');
+      assert.ok(d.name.length > 0);
+      assert.ok(typeof d.description === 'string' && d.description.length > 0);
+      const schema = d.inputSchema ?? d.input_schema ?? d.parameters;
+      assert.ok(schema && schema.type === 'object', `${d.name} schema`);
+    }
+  });
+});

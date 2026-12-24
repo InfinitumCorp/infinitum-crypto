@@ -415,3 +415,22 @@ test('track_asset can untrack a tracked asset and the audit chain stays valid', 
   assert.equal(ctx.auditLog.length, 2);
   assert.deepEqual(verifyAuditChain(ctx.auditLog), { valid: true });
 });
+
+test('dry-run of label_wallet does not append to the audit log', () => {
+  const { context: ctx } = createCryptoOntology();
+  seedRows(ctx);
+  const before = ctx.auditLog.length;
+  ctx.executeAction('label_wallet', ALICE, { newLabel: 'Dry' }, admin, { dryRun: true } as any);
+  assert.equal(ctx.auditLog.length, before);
+});
+
+test('crypto domain: track_asset no-op is rejected by its precondition without audit entry', () => {
+  const ctx = new OntologyContext();
+  registerCryptoOntology(ctx);
+  installCryptoPolicies(ctx);
+  seedRows(ctx);
+  // INF5 starts untracked, so tracked=false is a no-op and must fail the precondition.
+  assert.throws(() => ctx.executeAction('track_asset', 'INF5', { tracked: false }, admin), /Precondition failed/);
+  assert.equal(ctx.auditLog.length, 0);
+  assert.equal(ctx.getObject('Asset', 'INF5')?.tracked, false);
+});

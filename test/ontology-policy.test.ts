@@ -209,3 +209,25 @@ test('policy registration rejects bad names, duplicates, unknown types and undec
   assert.throws(() => engine.register(ok), /already registered/);
   assert.equal(engine.list('Asset').length, 1);
 });
+
+test('ABAC match ignores inherited Object.prototype names in caller attributes and roles', () => {
+  const { ctx, engine } = fixture();
+  const w1 = ctx.getObject('Wallet', A1)!;
+  // A policy keyed on attribute "constructor"/"__proto__" must not resolve through the prototype chain.
+  const ctx2 = new OntologyContext();
+  ctx2.registerObjectType({
+    name: 'Wallet', primaryKey: 'address', version: 1,
+    properties: {
+      address: { name: 'address', type: 'address', required: true },
+      tenant: { name: 'tenant', type: 'string', required: true }
+    }
+  });
+  ctx2.putObject('Wallet', { address: A1, tenant: 'constructor' });
+  const e2 = new PolicyEngine(ctx2).install();
+  e2.register({ name: 'proto-attr', objectType: 'Wallet', roles: ['member'], rowMatchAttributes: { tenant: 'constructor' } });
+  const row = ctx2.getObject('Wallet', A1)!;
+  assert.equal(e2.view({ roles: ['member'], attributes: {} }, 'Wallet', row), null, 'inherited attribute value never matches');
+  assert.equal(e2.view({ roles: ['member'] }, 'Wallet', row), null);
+  // role names that collide with prototype members grant nothing.
+  assert.equal(engine.view({ roles: ['constructor', '__proto__', 'toString'] }, 'Wallet', w1), null);
+});

@@ -241,3 +241,16 @@ test('verifyAuditChain rejects non-array logs and non-object entries', () => {
   assert.equal(badEntry.reason, 'entry is not an object');
   assert.deepEqual(verifyAuditChain([]), { valid: true });
 });
+
+test('verifyAuditChain rejects non-array logs and non-object entries with the failing index', () => {
+  const bad = verifyAuditChain({} as any);
+  assert.equal(bad.valid, false);
+  assert.equal(bad.brokenAt, 0);
+  assert.match(bad.reason || '', /array/);
+  for (const entry of [null, [], 'x', 5]) {
+    const r = verifyAuditChain([entry as any]);
+    assert.equal(r.valid, false);
+    assert.equal(r.brokenAt, 0);
+    assert.match(r.reason || '', /not an object/);
+  }
+});

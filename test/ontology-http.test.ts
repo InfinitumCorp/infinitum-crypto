@@ -147,3 +147,30 @@ test('http: client aborting mid-body does not crash or wedge the server', async 
     assert.equal(t.status, 200);
   });
 });
+
+test('http: malformed authenticated identities are rejected with 401', async () => {
+  const api = new OntologyApiServer(new OntologyContext());
+  let identity: any = null;
+  const srv = createOntologyHttpServer(api, () => identity);
+  await new Promise<void>(r => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  try {
+    for (const bad of [{}, { roles: 'admin' }, { roles: [1] }, { roles: ['a'], attributes: null }, { roles: ['a'], attributes: [] }, { roles: ['a'], attributes: { x: {} } }]) {
+      identity = bad;
+      assert.equal((await fetch(`${base}/ontology/tools`)).status, 401, JSON.stringify(bad));
+    }
+    identity = { roles: ['agent'], attributes: { wallet: 'abc', n: 1, ok: true } };
+    assert.equal((await fetch(`${base}/ontology/tools`)).status, 200);
+  } finally { srv.close(); }
+});
+
+test('http: responses carry no-store and nosniff security headers, including errors', async () => {
+  await withServer(async base => {
+    for (const r of [await fetch(`${base}/ontology/tools`, { headers: H }), await fetch(`${base}/ontology/tools`), await fetch(`${base}/nope`, { headers: H })]) {
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+      assert.match(r.headers.get('content-type') ?? '', /application\/json/);
+      await r.text();
+    }
+  });
+});

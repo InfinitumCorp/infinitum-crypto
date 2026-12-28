@@ -363,7 +363,8 @@ export class OntologyContext {
   }
 
   getObject(typeName: string, pk: string): Record<string, any> | undefined {
-    return this.objects.get(typeName)?.get(String(pk));
+    const found = this.objects.get(typeName)?.get(String(pk));
+    return found ? { ...found } : undefined;
   }
 
   /**
@@ -628,8 +629,9 @@ export class OntologyContext {
     if (!typeMap) return [];
     const results: Record<string, any>[] = [];
     for (const obj of typeMap.values()) {
-      if (predicate(obj)) {
-        results.push(obj);
+      const copy = { ...obj };
+      if (predicate(copy)) {
+        results.push({ ...obj });
       }
     }
     return results;

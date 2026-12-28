@@ -108,3 +108,15 @@ test('handleToolCall rejects bad enum, non-finite number and non-string array it
   assert.equal(e3.success, false);
   assert.match(e3.error!, /array of string/);
 });
+
+test('tool calls reject non-finite numbers and treat null as missing', () => {
+  const api = new OntologyApiServer(new OntologyContext());
+  const nan = api.handleToolCall({ tool: 'ontology_upstream', arguments: { id: 'a', maxDepth: Number.NaN } });
+  assert.equal(nan.success, false);
+  assert.match(nan.error || '', /must be of type number/);
+  const inf = api.handleToolCall({ tool: 'ontology_upstream', arguments: { id: 'a', maxDepth: Infinity } });
+  assert.equal(inf.success, false);
+  const nul = api.handleToolCall({ tool: 'ontology_get_object', arguments: { typeName: 'Wallet', id: null } });
+  assert.equal(nul.success, false);
+  assert.match(nul.error || '', /Missing required argument 'id'/);
+});

@@ -46,6 +46,8 @@ export const FILTER_OPS: readonly FilterOp[] = ['eq', 'neq', 'gt', 'gte', 'lt', 
 export const MAX_QUERY_LIMIT = 1000;
 export const MAX_TRAVERSAL_DEPTH = 6;
 export const MAX_PATHS = 100;
+/** Cap on partial paths held per BFS layer so dense graphs cannot exhaust memory/CPU. */
+export const MAX_PATH_FRONTIER = 10000;
 
 export interface NodeRef {
   type: string;
@@ -271,6 +273,7 @@ export function findPaths(
           if (found.length >= maxPaths) break;
           continue;
         }
+        if (next.length >= MAX_PATH_FRONTIER) throw new Error(`Path search too broad: more than ${MAX_PATH_FRONTIER} partial paths; lower maxDepth or narrow with a view`);
         next.push({ steps, visited: new Set([...p.visited, k]), at: nb.node });
       }
       if (found.length >= maxPaths) break;

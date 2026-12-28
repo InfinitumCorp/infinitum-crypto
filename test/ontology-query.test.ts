@@ -332,3 +332,19 @@ test('findPaths returns only simple paths and direction "in" follows links backw
   assert.deepEqual(incoming.map(r => r.node.id).sort(), ['ETH', 'USDC']);
   assert.deepEqual(reachable(ctx, { type: 'Chain', id: '1' }, 1, { direction: 'out' }), []);
 });
+
+test('findPaths: dense graphs hit the partial-path cap instead of exhausting memory', () => {
+  const ctx = new OntologyContext();
+  ctx.registerObjectType({ name: 'N', primaryKey: 'id', version: 1, properties: { id: { name: 'id', type: 'string', required: true } } });
+  ctx.registerLinkType({ name: 'N-to-N', sourceType: 'N', targetType: 'N', cardinality: 'many-to-many' });
+  const n = 40;
+  for (let i = 0; i < n; i++) ctx.putObject('N', { id: `n${i}` });
+  ctx.putObject('N', { id: 'unreachable' });
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (i !== j) ctx.addLink('N-to-N', `n${i}`, `n${j}`);
+  assert.throws(
+    () => findPaths(ctx, { type: 'N', id: 'n0' }, { type: 'N', id: 'unreachable' }, MAX_TRAVERSAL_DEPTH),
+    /too broad/
+  );
+  // Shallow searches on the same graph still work.
+  assert.equal(findPaths(ctx, { type: 'N', id: 'n0' }, { type: 'N', id: 'n1' }, 1)[0].steps.length, 1);
+});

@@ -22,7 +22,8 @@ export function createOntologyHttpHandler(
     const path = (req.url || '').split('?')[0];
     let user: ReturnType<typeof authenticate>;
     try { user = authenticate(req); } catch { return send(res, 401, { success: false, error: 'unauthenticated' }); }
-    if (!user) return send(res, 401, { success: false, error: 'unauthenticated' });
+    if (!user || !Array.isArray(user.roles) || !user.roles.every(r => typeof r === 'string')) return send(res, 401, { success: false, error: 'unauthenticated' });
+    if (user.attributes !== undefined && (user.attributes === null || typeof user.attributes !== 'object' || Array.isArray(user.attributes) || !Object.values(user.attributes).every(v => ['string', 'number', 'boolean'].includes(typeof v)))) return send(res, 401, { success: false, error: 'unauthenticated' });
     if (req.method === 'GET' && path === '/ontology/tools') return send(res, 200, { success: true, data: api.listTools() });
     if (req.method !== 'POST' || path !== '/ontology/call') return send(res, 404, { success: false, error: 'not found' });
     let size = 0;

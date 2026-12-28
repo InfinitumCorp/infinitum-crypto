@@ -147,3 +147,19 @@ test('http: client aborting mid-body does not crash or wedge the server', async 
     assert.equal(t.status, 200);
   });
 });
+
+test('http: malformed authenticated identities are rejected with 401', async () => {
+  const api = new OntologyApiServer(new OntologyContext());
+  let identity: any = null;
+  const srv = createOntologyHttpServer(api, () => identity);
+  await new Promise<void>(r => srv.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(srv.address() as AddressInfo).port}`;
+  try {
+    for (const bad of [{}, { roles: 'admin' }, { roles: [1] }, { roles: ['a'], attributes: null }, { roles: ['a'], attributes: [] }, { roles: ['a'], attributes: { x: {} } }]) {
+      identity = bad;
+      assert.equal((await fetch(`${base}/ontology/tools`)).status, 401, JSON.stringify(bad));
+    }
+    identity = { roles: ['agent'], attributes: { wallet: 'abc', n: 1, ok: true } };
+    assert.equal((await fetch(`${base}/ontology/tools`)).status, 200);
+  } finally { srv.close(); }
+});

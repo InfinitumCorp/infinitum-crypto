@@ -312,3 +312,9 @@ test('queryObjects: rejects invalid limit and offset values', () => {
   }
   assert.deepEqual(queryObjects(ctx, 'Wallet', { limit: 0 }).items, []);
 });
+
+test('aggregateMetric: filters matching nothing yield no groups; non-array filters are rejected', () => {
+  const ctx = fixture();
+  assert.deepEqual(aggregateMetric(ctx, 'portfolio_value', { filters: [{ property: 'valueUsd', op: 'gt', value: 1e12 }] }), []);
+  assert.throws(() => aggregateMetric(ctx, 'portfolio_value', { filters: 'x' as any }), /filters must be an array/);
+});

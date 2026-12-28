@@ -163,3 +163,14 @@ test('http: malformed authenticated identities are rejected with 401', async () 
     assert.equal((await fetch(`${base}/ontology/tools`)).status, 200);
   } finally { srv.close(); }
 });
+
+test('http: responses carry no-store and nosniff security headers, including errors', async () => {
+  await withServer(async base => {
+    for (const r of [await fetch(`${base}/ontology/tools`, { headers: H }), await fetch(`${base}/ontology/tools`), await fetch(`${base}/nope`, { headers: H })]) {
+      assert.equal(r.headers.get('cache-control'), 'no-store');
+      assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+      assert.match(r.headers.get('content-type') ?? '', /application\/json/);
+      await r.text();
+    }
+  });
+});

@@ -41,3 +41,15 @@ test('matchesFilter: gte/lte boundaries and empty in-list', () => {
   assert.equal(matchesFilter(o, { property: 'a', op: 'gt', value: 5 }), false);
   assert.equal(matchesFilter(o, { property: 'a', op: 'in', value: [] }), false);
 });
+
+test('matchesFilter: gte/lte are inclusive and NaN never satisfies a range', () => {
+  const o = { n: 5 };
+  assert.equal(matchesFilter(o, { property: 'n', op: 'gte', value: 5 }), true);
+  assert.equal(matchesFilter(o, { property: 'n', op: 'lte', value: 5 }), true);
+  assert.equal(matchesFilter(o, { property: 'n', op: 'gt', value: 5 }), false);
+  assert.equal(matchesFilter(o, { property: 'n', op: 'lt', value: 5 }), false);
+  for (const op of ['gt', 'gte', 'lt', 'lte'] as const) {
+    assert.equal(matchesFilter({ n: NaN }, { property: 'n', op, value: 1 }), false);
+    assert.equal(matchesFilter(o, { property: 'n', op, value: NaN }), false);
+  }
+});

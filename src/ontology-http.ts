@@ -33,6 +33,8 @@ export function createOntologyHttpHandler(
       if (size > MAX_BODY) { aborted = true; send(res, 413, { success: false, error: 'body too large' }); req.destroy(); return; }
       chunks.push(c);
     });
+    req.on('error', () => { aborted = true; if (!res.headersSent) send(res, 400, { success: false, error: 'request stream error' }); });
+    req.on('aborted', () => { aborted = true; });
     req.on('end', () => {
       if (aborted) return;
       let parsed: any;

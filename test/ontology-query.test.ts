@@ -301,3 +301,14 @@ test('queryObjects: ascending string sort and empty-result filter', () => {
   assert.equal(none.total, 0);
   assert.deepEqual(none.items, []);
 });
+
+test('queryObjects: rejects invalid limit and offset values', () => {
+  const ctx = fixture();
+  for (const limit of [-1, 1.5, Number.NaN, 1001]) {
+    assert.throws(() => queryObjects(ctx, 'Wallet', { limit }), /limit must be/);
+  }
+  for (const offset of [-1, 0.5, Number.NaN]) {
+    assert.throws(() => queryObjects(ctx, 'Wallet', { offset }), /offset must be/);
+  }
+  assert.deepEqual(queryObjects(ctx, 'Wallet', { limit: 0 }).items, []);
+});

@@ -132,3 +132,18 @@ test('http: every listed tool descriptor has unique name, description and object
     }
   });
 });
+
+test('http: client aborting mid-body does not crash or wedge the server', async () => {
+  await withServer(async base => {
+    const { request } = await import('node:http');
+    const u = new URL(base);
+    await new Promise<void>(resolve => {
+      const r = request({ host: u.hostname, port: u.port, path: '/ontology/call', method: 'POST', headers: { ...H, 'content-length': '1000' } });
+      r.on('error', () => resolve());
+      r.write('{"tool":');
+      setTimeout(() => { r.destroy(); setTimeout(resolve, 50); }, 30);
+    });
+    const t = await fetch(`${base}/ontology/tools`, { headers: H });
+    assert.equal(t.status, 200);
+  });
+});

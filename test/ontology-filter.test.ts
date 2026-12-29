@@ -53,3 +53,14 @@ test('matchesFilter: gte/lte are inclusive and NaN never satisfies a range', () 
     assert.equal(matchesFilter(o, { property: 'n', op, value: NaN }), false);
   }
 });
+
+test('matchesFilter: contains/prefix reject non-string values; validateFilter requires string operands', () => {
+  const o = { n: 123, s: 'abc' };
+  assert.equal(matchesFilter(o, { property: 'n', op: 'contains', value: '12' }), false);
+  assert.equal(matchesFilter(o, { property: 'n', op: 'prefix', value: '1' }), false);
+  assert.equal(matchesFilter(o, { property: 's', op: 'prefix', value: '' }), true);
+  assert.equal(matchesFilter(o, { property: 'zz', op: 'eq', value: undefined }), true);
+  assert.throws(() => validateFilter({ property: 's', op: 'contains', value: 5 }), /needs a string value/);
+  assert.throws(() => validateFilter({ property: 's', op: 'prefix', value: null }), /needs a string value/);
+  assert.throws(() => validateFilter({ property: 's', op: 'gt', value: true }), /number or string/);
+});

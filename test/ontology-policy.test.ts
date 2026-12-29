@@ -231,3 +231,15 @@ test('ABAC match ignores inherited Object.prototype names in caller attributes a
   // role names that collide with prototype members grant nothing.
   assert.equal(engine.view({ roles: ['constructor', '__proto__', 'toString'] }, 'Wallet', w1), null);
 });
+
+test('overlapping policies union visible columns; "*" role policy applies to every caller', () => {
+  const { ctx, engine } = fixture();
+  engine.register({ name: 'everyone-flagged-ids', objectType: 'Wallet', roles: ['*'], rowFilters: [{ property: 'flagged', op: 'eq', value: true }], hiddenColumns: ['internalNote', 'balanceUsd'] });
+  const w2 = ctx.getObject('Wallet', A2)!;
+  const anon = engine.view({ roles: [] }, 'Wallet', w2)!;
+  assert.ok(anon && !('internalNote' in anon) && !('balanceUsd' in anon));
+  // analyst (hides both) + member t1 (hides only internalNote) => balanceUsd visible via the member grant
+  const both = engine.view({ roles: ['analyst', 'member'], attributes: { tenant: 't1' } }, 'Wallet', w2)!;
+  assert.ok('balanceUsd' in both && !('internalNote' in both));
+  assert.equal(engine.view({ roles: [] }, 'Wallet', ctx.getObject('Wallet', A1)!), null);
+});

@@ -235,6 +235,9 @@ export class OntologyContext {
   /** Optional row/column policy guard enforced on every action (dry-run included). */
   accessGuard?: OntologyAccessGuard;
 
+  /** True only on the scratch context while a snapshot is restored (deprecated types may still hold data). */
+  private restoring = false;
+
   registerObjectType(def: ObjectTypeDefinition): void {
     if (!def || !def.name || !def.primaryKey) {
       throw new Error('Invalid object type definition');
@@ -359,6 +362,9 @@ export class OntologyContext {
     const pk = hasOwn(obj, typeDef.primaryKey) ? obj[typeDef.primaryKey] : undefined;
 
     const typeMap = this.objects.get(typeName)!;
+    if (typeDef.deprecated && !this.restoring && !typeMap.has(String(pk))) {
+      throw new Error(`Object type ${typeName} is deprecated: new objects cannot be created`);
+    }
     typeMap.set(String(pk), { ...obj });
   }
 
@@ -693,6 +699,7 @@ export class OntologyContext {
 
     // Validate into a scratch context so a bad snapshot leaves this one untouched.
     const scratch = new OntologyContext();
+    scratch.restoring = true;
     for (const def of this.objectTypes.values()) scratch.registerObjectType(def);
     for (const def of this.linkTypes.values()) scratch.registerLinkType(def);
     for (const [typeName, byId] of Object.entries(snapshot.objects ?? {})) {

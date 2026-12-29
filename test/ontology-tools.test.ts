@@ -120,3 +120,13 @@ test('tool calls reject non-finite numbers and treat null as missing', () => {
   assert.equal(nul.success, false);
   assert.match(nul.error || '', /Missing required argument 'id'/);
 });
+
+test('reachable and find_paths reject non-string linkTypes items and bad direction', () => {
+  const srv = new OntologyApiServer(new OntologyContext());
+  const a = srv.handleToolCall({ tool: 'ontology_reachable', arguments: { type: 'A', id: 'x', linkTypes: [1] } });
+  assert.equal(a.success, false);
+  assert.match(a.error || '', /must be an array of string/);
+  const b = srv.handleToolCall({ tool: 'ontology_find_paths', arguments: { from: { type: 'A', id: 'x' }, to: { type: 'A', id: 'y' }, direction: 'up' } });
+  assert.equal(b.success, false);
+  assert.match(b.error || '', /must be one of: out, in, both/);
+});
